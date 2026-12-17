@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
 } from 'react';
 import {
@@ -15,7 +16,13 @@ const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    return !(
+      window.location.pathname === '/login' &&
+      window.location.search.includes('blocked=1')
+    );
+  });
 
   const login = useCallback((userData) => {
     resetAuthForcedLogoutSignal();
@@ -42,10 +49,7 @@ export function AuthProvider({ children }) {
       window.location.pathname === '/login' &&
       window.location.search.includes('blocked=1');
 
-    if (isOnLoginPage) {
-      setLoading(false);
-      return;
-    }
+    if (isOnLoginPage) return;
 
     authAPI
       .getMe()
@@ -108,10 +112,13 @@ export function AuthProvider({ children }) {
     };
   }, [user]);
 
+  const value = useMemo(
+    () => ({ user, loading, login, logout }),
+    [user, loading, login, logout],
+  );
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout }}>
-      {children}
-    </AuthContext.Provider>
+    <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
   );
 }
 

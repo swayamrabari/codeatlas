@@ -9,10 +9,12 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { projectAPI, PUBLIC_PROJECT_ID } from '../services/api';
 import Header from '@/components/Header';
-import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs';
+import {
+  ProjectLoadingState,
+  ProjectTabs,
+} from '@/components/ProjectDashboardChrome';
 import { Spinner } from '@/components/ui/spinner';
 import { Badge } from '@/components/ui/badge';
-import { RefreshCw } from 'lucide-react';
 
 const loadOverviewPage = () => import('./Overview');
 const loadFilesPage = () => import('./Files');
@@ -91,15 +93,10 @@ export default function PublicProjectDashboard() {
 
   if (isStatusLoading || !projectStatus) {
     return (
-      <div className="h-screen flex flex-col">
-        <Header projectName={projectName} />
-        <div className="flex-1 flex items-center justify-center">
-          <div className="flex flex-col items-center gap-4">
-            <Spinner className="h-8 w-8 text-primary" />
-            <p className="text-muted-foreground">Loading public explorer...</p>
-          </div>
-        </div>
-      </div>
+      <ProjectLoadingState
+        projectName={projectName}
+        message="Loading public explorer..."
+      />
     );
   }
 
@@ -123,62 +120,22 @@ export default function PublicProjectDashboard() {
   return (
     <div className="h-screen flex flex-col">
       <Header projectName={projectName} />
-      <div className="border-b px-4 pt-1.5 flex items-center justify-between gap-4">
-        <Tabs
-          value={activeTab}
-          onValueChange={handleTabChange}
-          className="w-full"
-        >
-          <TabsList variant="line" className="justify-start *:cursor-pointer">
-            <TabsTrigger
-              value="overview"
-              onMouseEnter={() => preloadTabChunk('overview')}
-              onFocus={() => preloadTabChunk('overview')}
-            >
-              Overview
-            </TabsTrigger>
-            <TabsTrigger
-              value="insights"
-              onMouseEnter={() => preloadTabChunk('insights')}
-              onFocus={() => preloadTabChunk('insights')}
-            >
-              Insights
-            </TabsTrigger>
-            <TabsTrigger
-              value="files"
-              onMouseEnter={() => preloadTabChunk('files')}
-              onFocus={() => preloadTabChunk('files')}
-            >
-              Files
-            </TabsTrigger>
-            <TabsTrigger
-              value="source"
-              onMouseEnter={() => preloadTabChunk('source')}
-              onFocus={() => preloadTabChunk('source')}
-            >
-              Source
-            </TabsTrigger>
-            <TabsTrigger
-              value="ask"
-              onMouseEnter={() => preloadTabChunk('ask')}
-              onFocus={() => preloadTabChunk('ask')}
-            >
-              Ask
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
-        {isSwitchingTab && (
-          <div className="flex items-center text-muted-foreground">
-            <RefreshCw className="h-4 w-4 animate-spin" />
-          </div>
-        )}
-        <Badge
-          variant="secondary"
-          className="whitespace-nowrap text-xs font-semibold"
-        >
-          Public Demo
-        </Badge>
-      </div>
+      <ProjectTabs
+        activeTab={activeTab}
+        onTabChange={handleTabChange}
+        onPreloadTab={preloadTabChunk}
+        isSwitchingTab={isSwitchingTab}
+        className="border-b px-4 pt-1.5 flex items-center justify-between gap-4"
+        indicatorClassName="flex items-center text-muted-foreground"
+        endContent={
+          <Badge
+            variant="secondary"
+            className="whitespace-nowrap text-xs font-semibold"
+          >
+            Public Demo
+          </Badge>
+        }
+      />
 
       <div className="flex-1 overflow-hidden min-h-0">
         <Suspense
@@ -192,23 +149,53 @@ export default function PublicProjectDashboard() {
             <Route path="/" element={<Navigate to="overview" replace />} />
             <Route
               path="overview"
-              element={<Overview projectId={projectId} isPublic />}
+              element={
+                <Overview
+                  key={`${projectId}:public:overview`}
+                  projectId={projectId}
+                  isPublic
+                />
+              }
             />
             <Route
               path="insights"
-              element={<Insights projectId={projectId} isPublic />}
+              element={
+                <Insights
+                  key={`${projectId}:public:insights`}
+                  projectId={projectId}
+                  isPublic
+                />
+              }
             />
             <Route
               path="files"
-              element={<Files projectId={projectId} isPublic />}
+              element={
+                <Files
+                  key={`${projectId}:public:files`}
+                  projectId={projectId}
+                  isPublic
+                />
+              }
             />
             <Route
               path="source"
-              element={<Source projectId={projectId} isPublic />}
+              element={
+                <Source
+                  key={`${projectId}:public:source`}
+                  projectId={projectId}
+                  isPublic
+                />
+              }
             />
             <Route
               path="ask"
-              element={<Ask projectId={projectId} isPublic />}
+              element={
+                <Ask
+                  key={`${projectId}:public:ask`}
+                  projectId={projectId}
+                  isPublic
+                />
+              }
             />
             <Route path="*" element={<Navigate to="overview" replace />} />
           </Routes>

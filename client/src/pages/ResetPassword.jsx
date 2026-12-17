@@ -13,6 +13,98 @@ import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import LogoIcon from '../assets/logo';
 
+function PasswordField({
+  id,
+  label,
+  value,
+  onChange,
+  show,
+  onToggle,
+  placeholder,
+  ariaLabel,
+}) {
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id} className="block text-sm font-medium text-white">
+        {label}
+      </Label>
+      <div className="relative">
+        <Input
+          id={id}
+          type={show ? 'text' : 'password'}
+          placeholder={placeholder}
+          className="font-semibold pr-10"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          required
+          autoComplete="new-password"
+        />
+        <button
+          type="button"
+          onClick={onToggle}
+          className="absolute inset-y-0 right-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
+          aria-label={ariaLabel}
+        >
+          {show ? (
+            <EyeOff className="h-4 w-4" />
+          ) : (
+            <Eye className="h-4 w-4" />
+          )}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function SubmitButton({ otpVerified, loading, otpVerifying }) {
+  const busy = loading || otpVerifying;
+  let label = 'Verify OTP';
+  if (otpVerified) {
+    label = loading ? 'Resetting...' : 'Reset password';
+  } else if (otpVerifying) {
+    label = 'Verifying OTP...';
+  }
+
+  return (
+    <Button
+      type="submit"
+      variant={busy ? 'disabled' : 'default'}
+      className="w-full flex items-center justify-center gap-2 font-semibold mt-5"
+    >
+      {busy && <Spinner className="h-4 w-4" />}
+      <span>{label}</span>
+    </Button>
+  );
+}
+
+function ResendCodePrompt({
+  email,
+  resendCooldown,
+  resendLoading,
+  onResend,
+}) {
+  let label = 'Resend code';
+  if (resendLoading) {
+    label = 'Sending...';
+  } else if (resendCooldown > 0) {
+    label = `Resend in ${resendCooldown}s`;
+  }
+
+  return (
+    <p className="text-base text-muted-foreground font-semibold text-center mt-4">
+      Didn't receive code?{' '}
+      <button
+        type="button"
+        onClick={onResend}
+        disabled={!email || resendCooldown > 0 || resendLoading}
+        className="text-primary font-medium hover:underline disabled:opacity-40 disabled:cursor-not-allowed"
+      >
+        {label}
+      </button>
+    </p>
+  );
+}
+
 export default function ResetPassword() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -37,7 +129,7 @@ export default function ResetPassword() {
     if (!email) {
       navigate('/forgot-password', { replace: true });
     }
-  }, []);
+  }, [email, navigate]);
 
   useEffect(() => {
     if (resendCooldown > 0) {
@@ -183,96 +275,40 @@ export default function ResetPassword() {
 
           {otpVerified && (
             <>
-              <div className="space-y-1.5">
-                <Label
-                  htmlFor="password"
-                  className="block text-sm font-medium text-white"
-                >
-                  New password
-                </Label>
-                <div className="relative">
-                  <Input
-                    id="password"
-                    type={showPassword ? 'text' : 'password'}
-                    placeholder="At least 8 characters"
-                    className="font-semibold pr-10"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required={otpVerified}
-                    autoComplete="new-password"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    className="absolute inset-y-0 right-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
-                    aria-label={
-                      showPassword ? 'Hide password' : 'Show password'
-                    }
-                  >
-                    {showPassword ? (
-                      <EyeOff className="h-4 w-4" />
-                    ) : (
-                      <Eye className="h-4 w-4" />
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label
-                  htmlFor="confirmPassword"
-                  className="block text-sm font-medium text-white"
-                >
-                  Confirm password
-                </Label>
-                <div className="relative">
-                  <Input
-                    id="confirmPassword"
-                    type={showConfirmPassword ? 'text' : 'password'}
-                    placeholder="Re-enter your password"
-                    className="font-semibold pr-10"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    required={otpVerified}
-                    autoComplete="new-password"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowConfirmPassword((prev) => !prev)}
-                    className="absolute inset-y-0 right-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
-                    aria-label={
-                      showConfirmPassword
-                        ? 'Hide confirm password'
-                        : 'Show confirm password'
-                    }
-                  >
-                    {showConfirmPassword ? (
-                      <EyeOff className="h-4 w-4" />
-                    ) : (
-                      <Eye className="h-4 w-4" />
-                    )}
-                  </button>
-                </div>
-              </div>
+              <PasswordField
+                id="password"
+                label="New password"
+                value={password}
+                onChange={setPassword}
+                show={showPassword}
+                onToggle={() => setShowPassword((previous) => !previous)}
+                placeholder="At least 8 characters"
+                ariaLabel={showPassword ? 'Hide password' : 'Show password'}
+              />
+              <PasswordField
+                id="confirmPassword"
+                label="Confirm password"
+                value={confirmPassword}
+                onChange={setConfirmPassword}
+                show={showConfirmPassword}
+                onToggle={() =>
+                  setShowConfirmPassword((previous) => !previous)
+                }
+                placeholder="Re-enter your password"
+                ariaLabel={
+                  showConfirmPassword
+                    ? 'Hide confirm password'
+                    : 'Show confirm password'
+                }
+              />
             </>
           )}
 
-          <Button
-            type="submit"
-            variant={loading || otpVerifying ? 'disabled' : 'default'}
-            className="w-full flex items-center justify-center gap-2 font-semibold mt-5"
-          >
-            {(loading || otpVerifying) && <Spinner className="h-4 w-4" />}
-            <span>
-              {otpVerified
-                ? loading
-                  ? 'Resetting...'
-                  : 'Reset password'
-                : otpVerifying
-                  ? 'Verifying OTP...'
-                  : 'Verify OTP'}
-            </span>
-          </Button>
+          <SubmitButton
+            otpVerified={otpVerified}
+            loading={loading}
+            otpVerifying={otpVerifying}
+          />
 
           {otpVerified && (
             <p className="text-sm text-emerald-400 font-semibold text-center mt-2">
@@ -280,21 +316,12 @@ export default function ResetPassword() {
             </p>
           )}
 
-          <p className="text-base text-muted-foreground font-semibold text-center mt-4">
-            Didn't receive code?{' '}
-            <button
-              type="button"
-              onClick={handleResend}
-              disabled={!email || resendCooldown > 0 || resendLoading}
-              className="text-primary font-medium hover:underline disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              {resendLoading
-                ? 'Sending...'
-                : resendCooldown > 0
-                  ? `Resend in ${resendCooldown}s`
-                  : 'Resend code'}
-            </button>
-          </p>
+          <ResendCodePrompt
+            email={email}
+            resendCooldown={resendCooldown}
+            resendLoading={resendLoading}
+            onResend={handleResend}
+          />
 
           <p className="text-base text-muted-foreground font-semibold text-center mt-2">
             <Link

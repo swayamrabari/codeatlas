@@ -9,6 +9,23 @@ import { Spinner } from '@/components/ui/spinner';
 import { Eye, EyeOff } from 'lucide-react';
 import LogoIcon from '../assets/logo';
 
+function buildBlockedErrorMessage(message, reason) {
+  const base =
+    message || 'Your account has been blocked. Please contact support.';
+  return reason
+    ? `${base}\nReason: ${reason}`
+    : `${base}\nReason: Please contact support.`;
+}
+
+function readStoredBlockedNotice() {
+  try {
+    const rawNotice = localStorage.getItem(AUTH_NOTICE_STORAGE_KEY);
+    return rawNotice ? JSON.parse(rawNotice) : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -16,42 +33,23 @@ export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState('');
+  const [storedNotice] = useState(readStoredBlockedNotice);
+  const [error, setError] = useState(() => {
+    if (storedNotice?.type === 'blocked') {
+      return buildBlockedErrorMessage(
+        storedNotice?.message,
+        storedNotice?.reason,
+      );
+    }
+
+    const params = new URLSearchParams(location.search);
+    return params.get('blocked') === '1' ? buildBlockedErrorMessage() : '';
+  });
   const [loading, setLoading] = useState(false);
 
-  const buildBlockedErrorMessage = (message, reason) => {
-    const base =
-      message || 'Your account has been blocked. Please contact support.';
-    return reason
-      ? `${base}\nReason: ${reason}`
-      : `${base}\nReason: Please contact support.`;
-  };
-
   useEffect(() => {
-    let appliedStoredNotice = false;
-
-    try {
-      const rawNotice = localStorage.getItem(AUTH_NOTICE_STORAGE_KEY);
-      if (rawNotice) {
-        const notice = JSON.parse(rawNotice);
-        if (notice?.type === 'blocked') {
-          appliedStoredNotice = true;
-          setError(buildBlockedErrorMessage(notice?.message, notice?.reason));
-        }
-      }
-    } catch {
-      // Ignore malformed notice payloads.
-    } finally {
-      localStorage.removeItem(AUTH_NOTICE_STORAGE_KEY);
-    }
-
-    if (!appliedStoredNotice) {
-      const params = new URLSearchParams(location.search);
-      if (params.get('blocked') === '1') {
-        setError(buildBlockedErrorMessage());
-      }
-    }
-  }, [location.search]);
+    localStorage.removeItem(AUTH_NOTICE_STORAGE_KEY);
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();

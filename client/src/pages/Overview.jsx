@@ -6,11 +6,15 @@ import {
   useId,
   useDeferredValue,
 } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { projectAPI } from '../services/api';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Spinner } from '@/components/ui/spinner';
+import {
+  FeatureSidebarItem,
+  SidebarRow,
+} from '@/components/ProjectSidebar';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
@@ -21,11 +25,11 @@ import {
   BookOpen,
   Layers,
   FileText,
-  ChevronRight,
-  ChevronDown,
   File,
   AlertCircle,
 } from 'lucide-react';
+
+const DEFAULT_OVERVIEW_SELECTION = { type: 'project', key: 'overview' };
 
 let mermaidLoader = null;
 
@@ -49,8 +53,172 @@ async function getMermaid() {
   return mermaidLoader;
 }
 
+function getSelectedContent(activeSelection, projectInfo, features) {
+  if (activeSelection.type === 'project') {
+    return {
+      type: 'project',
+      name: projectInfo?.name || 'Project',
+      projectType: projectInfo?.projectType,
+      frameworks: projectInfo?.frameworks,
+      totalFiles: projectInfo?.totalFiles,
+      featureCount: projectInfo?.featureCount,
+      docs: projectInfo?.aiDocumentation || {},
+    };
+  }
+
+  if (activeSelection.type === 'feature') {
+    const feature = features.find((item) => item.keyword === activeSelection.key);
+    if (!feature) return null;
+    return {
+      type: 'feature',
+      name: feature.name,
+      keyword: feature.keyword,
+      fileCount: feature.fileCount,
+      docs: feature.aiDocumentation || {},
+    };
+  }
+
+  if (activeSelection.type === 'file') {
+    const searchFeatures = activeSelection.featureKeyword
+      ? [
+          features.find(
+            (item) => item.keyword === activeSelection.featureKeyword,
+          ),
+          ...features.filter(
+            (item) => item.keyword !== activeSelection.featureKeyword,
+          ),
+        ].filter(Boolean)
+      : features;
+
+    for (const feature of searchFeatures) {
+      const file = feature.files?.find(
+        (item) => item.path === activeSelection.key,
+      );
+      if (file) {
+        return {
+          type: 'file',
+          name: file.path.split('/').pop(),
+          path: file.path,
+          role: file.role,
+          category: file.category,
+          tier: file.tier,
+          docs: file.aiDocumentation || {},
+        };
+      }
+    }
+  }
+
+  return null;
+}
+
+function OverviewLoading({ isPreparingData }) {
+  return (
+    <div className="flex h-full w-full items-center justify-center">
+      <div className="flex flex-col items-center gap-4 text-muted-foreground">
+        <Spinner className="h-8 w-8" />
+        <p className="text-sm font-medium">
+          {isPreparingData
+            ? 'Preparing documentation view…'
+            : 'Loading documentation…'}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function OverviewError({ message }) {
+  return (
+    <div className="flex h-full w-full items-center justify-center">
+      <div className="flex flex-col items-center gap-3 text-destructive">
+        <AlertCircle className="h-8 w-8" />
+        <p className="text-sm font-medium">{message}</p>
+      </div>
+    </div>
+  );
+}
+
+function OverviewSidebar({
+  features,
+  activeSelection,
+  onSelectProject,
+  onSelectFeature,
+  onSelectFile,
+}) {
+  return (
+    <div className="flex h-full min-h-0 w-80 flex-col overflow-hidden border-r bg-muted/5">
+      <ScrollArea className="h-full flex-1">
+        <div className="h-full w-full max-w-[320px] overflow-hidden p-2 pb-20 space-y-0.5">
+          <SidebarRow
+            label="Project Overview"
+            onClick={onSelectProject}
+            isSelected={activeSelection.type === 'project'}
+          />
+
+          {features.length > 0 && (
+            <div className="pt-1 flex flex-col gap-0.5">
+              <p className="px-2 pb-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+                Features ({features.length})
+              </p>
+              {features.map((feature) => (
+                <FeatureSidebarItem
+                  key={feature.keyword}
+                  feature={feature}
+                  selected={activeSelection}
+                  onSelect={() => onSelectFeature(feature.keyword)}
+                  onSelectFile={(path) =>
+                    onSelectFile(path, feature.keyword)
+                  }
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      </ScrollArea>
+    </div>
+  );
+}
+
+function OverviewContent({ hasDocs, selectedContent, viewportRef }) {
+  const hasSelectedDocs =
+    selectedContent?.docs?.shortSummary ||
+    selectedContent?.docs?.detailedSummary;
+
+  let content = (
+    <div className="grid flex-1 w-full place-items-center px-4 text-muted-foreground">
+      <p>Select an item from the sidebar</p>
+    </div>
+  );
+
+  if (!hasDocs && !hasSelectedDocs) {
+    content = (
+      <div className="grid flex-1 w-full place-items-center px-4">
+        <div className="flex flex-col items-center gap-3 text-muted-foreground">
+          <BookOpen className="h-12 w-12 stroke-[1.5px]" />
+          <p className="text-lg font-semibold">
+            No documentation generated yet
+          </p>
+          <p className="text-sm">
+            Documentation will appear here after the AI pipeline completes.
+          </p>
+        </div>
+      </div>
+    );
+  } else if (selectedContent) {
+    content = <ContentPane content={selectedContent} />;
+  }
+
+  return (
+    <ScrollArea
+      className="flex-1 h-full"
+      showHorizontalScrollbar
+      viewportRef={viewportRef}
+    >
+      <div className="flex flex-1 w-full flex-col">{content}</div>
+    </ScrollArea>
+  );
+}
+
 export default function Overview({ projectId, isPublic = false }) {
-  const queryClient = useQueryClient();
   const cacheScope = isPublic ? 'public' : 'private';
   const selectionStorageKey = buildProjectTabStateKey(
     projectId,
@@ -66,7 +234,7 @@ export default function Overview({ projectId, isPublic = false }) {
   const activeSelection =
     selected && typeof selected === 'object'
       ? selected
-      : { type: 'project', key: 'overview' };
+      : DEFAULT_OVERVIEW_SELECTION;
 
   const {
     data: resData,
@@ -105,333 +273,48 @@ export default function Overview({ projectId, isPublic = false }) {
   }, [activeSelection]);
 
   // Get currently selected content
-  const selectedContent = useMemo(() => {
-    if (!deferredData) return null;
-    if (activeSelection.type === 'project') {
-      return {
-        type: 'project',
-        name: projectInfo?.name || 'Project',
-        projectType: projectInfo?.projectType,
-        frameworks: projectInfo?.frameworks,
-        totalFiles: projectInfo?.totalFiles,
-        featureCount: projectInfo?.featureCount,
-        docs: projectInfo?.aiDocumentation || {},
-      };
-    }
-    if (activeSelection.type === 'feature') {
-      const feat = features.find((f) => f.keyword === activeSelection.key);
-      if (!feat) return null;
-      return {
-        type: 'feature',
-        name: feat.name,
-        keyword: feat.keyword,
-        fileCount: feat.fileCount,
-        docs: feat.aiDocumentation || {},
-      };
-    }
-    if (activeSelection.type === 'file') {
-      // Use featureKeyword to look in the exact feature first (handles shared files)
-      const searchFeatures = activeSelection.featureKeyword
-        ? [
-            features.find((f) => f.keyword === activeSelection.featureKeyword),
-            ...features.filter(
-              (f) => f.keyword !== activeSelection.featureKeyword,
-            ),
-          ].filter(Boolean)
-        : features;
-      for (const feat of searchFeatures) {
-        const file = feat.files?.find((f) => f.path === activeSelection.key);
-        if (file) {
-          return {
-            type: 'file',
-            name: file.path.split('/').pop(),
-            path: file.path,
-            role: file.role,
-            category: file.category,
-            tier: file.tier,
-            docs: file.aiDocumentation || {},
-          };
-        }
-      }
-      return null;
-    }
-    return null;
-  }, [deferredData, activeSelection, projectInfo, features]);
+  const selectedContent = useMemo(
+    () =>
+      deferredData
+        ? getSelectedContent(activeSelection, projectInfo, features)
+        : null,
+    [deferredData, activeSelection, projectInfo, features],
+  );
 
   if (loading || isPreparingData) {
-    return (
-      <div className="flex h-full w-full items-center justify-center">
-        <div className="flex flex-col items-center gap-4 text-muted-foreground">
-          <Spinner className="h-8 w-8" />
-          <p className="text-sm font-medium">
-            {isPreparingData
-              ? 'Preparing documentation view…'
-              : 'Loading documentation…'}
-          </p>
-        </div>
-      </div>
-    );
+    return <OverviewLoading isPreparingData={isPreparingData} />;
   }
 
-  if (error) {
-    return (
-      <div className="flex h-full w-full items-center justify-center">
-        <div className="flex flex-col items-center gap-3 text-destructive">
-          <AlertCircle className="h-8 w-8" />
-          <p className="text-sm font-medium">{error}</p>
-        </div>
-      </div>
-    );
-  }
-
+  if (error) return <OverviewError message={error} />;
   if (!data) return null;
 
   const hasDocs = projectInfo?.aiDocumentation?.detailedSummary;
 
-  // ── Regenerate handler ──
-  const handleRegenerate = async (type, key) => {
-    try {
-      let res;
-      if (type === 'project') {
-        res = await projectAPI.regenerateProjectDoc(projectId);
-      } else if (type === 'feature') {
-        res = await projectAPI.regenerateFeatureDoc(projectId, key);
-      } else if (type === 'file') {
-        res = await projectAPI.regenerateFileDoc(projectId, key);
-      }
-
-      if (!res?.success) throw new Error('Regeneration failed');
-
-      // Update local state in-place in React Query Cache
-      queryClient.setQueryData(
-        ['overviewPage', projectId, cacheScope],
-        (prev) => {
-          if (!prev || !prev.data) return prev;
-          const nextData = JSON.parse(JSON.stringify(prev.data));
-
-          if (type === 'project') {
-            nextData.project.aiDocumentation = res.data.aiDocumentation;
-          } else if (type === 'feature') {
-            const feat = nextData.features.find((f) => f.keyword === key);
-            if (feat) feat.aiDocumentation = res.data.aiDocumentation;
-          } else if (type === 'file') {
-            for (const feat of nextData.features) {
-              const file = feat.files?.find((f) => f.path === key);
-              if (file) {
-                file.aiDocumentation = res.data.aiDocumentation;
-                break;
-              }
-            }
-          }
-
-          return { ...prev, data: nextData };
-        },
-      );
-
-      return true;
-    } catch (err) {
-      console.error('Regenerate failed:', err);
-      return false;
-    }
-  };
-
   return (
     <div className="h-full flex overflow-hidden bg-background">
-      <div className="flex h-full min-h-0 w-80 flex-col overflow-hidden border-r bg-muted/5">
-        <ScrollArea className="h-full flex-1">
-          <div className="h-full w-full max-w-[320px] overflow-hidden p-2 pb-20 space-y-0.5">
-            {/* Project Overview */}
-            <DocSidebarItem
-              label="Project Overview"
-              onClick={() => setSelected({ type: 'project', key: 'overview' })}
-              isSelected={activeSelection.type === 'project'}
-            />
-
-            {/* Features */}
-            {features.length > 0 && (
-              <div className="pt-1 flex flex-col gap-0.5">
-                <p className="px-2 pb-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-                  Features ({features.length})
-                </p>
-                {features.map((feat) => (
-                  <FeatureSidebarItem
-                    key={feat.keyword}
-                    feature={feat}
-                    selected={activeSelection}
-                    onSelectFeature={() =>
-                      setSelected({ type: 'feature', key: feat.keyword })
-                    }
-                    onSelectFile={(path, featureKeyword) =>
-                      setSelected({ type: 'file', key: path, featureKeyword })
-                    }
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-        </ScrollArea>
-      </div>
-
-      {/* ── RIGHT CONTENT PANE ── */}
-      <ScrollArea className="flex-1 h-full" showHorizontalScrollbar viewportRef={rightPanelViewportRef}>
-        <div className="flex flex-1 w-full flex-col">
-          {!hasDocs &&
-          !selectedContent?.docs?.shortSummary &&
-          !selectedContent?.docs?.detailedSummary ? (
-            <div className="grid flex-1 w-full place-items-center px-4">
-              <div className="flex flex-col items-center gap-3 text-muted-foreground">
-                <BookOpen className="h-12 w-12 stroke-[1.5px]" />
-                <p className="text-lg font-semibold">
-                  No documentation generated yet
-                </p>
-                <p className="text-sm">
-                  Documentation will appear here after the AI pipeline
-                  completes.
-                </p>
-              </div>
-            </div>
-          ) : selectedContent ? (
-            <ContentPane
-              content={selectedContent}
-              onRegenerate={handleRegenerate}
-            />
-          ) : (
-            <div className="grid flex-1 w-full place-items-center px-4 text-muted-foreground">
-              <p>Select an item from the sidebar</p>
-            </div>
-          )}
-        </div>
-      </ScrollArea>
-    </div>
-  );
-}
-
-/* ── Sidebar Item (Project Overview row) ── */
-function DocSidebarItem({ label, onClick, isSelected }) {
-  return (
-    <div
-      className={`flex cursor-pointer select-none items-center gap-1.5 overflow-hidden rounded px-2 py-1.5 font-mono text-sm transition-colors${
-        isSelected
-          ? ' bg-secondary text-foreground'
-          : ' hover:bg-secondary text-foreground'
-      }`}
-      onClick={onClick}
-    >
-      <span className="shrink-0 text-muted-foreground">
-        <BookOpen className="h-4 w-4" />
-      </span>
-      <span className="min-w-0 flex-1 truncate">{label}</span>
-    </div>
-  );
-}
-
-/* ── Feature Sidebar Item ── */
-function FeatureSidebarItem({
-  feature,
-  selected,
-  onSelectFeature,
-  onSelectFile,
-}) {
-  const [isOpen, setIsOpen] = useState(false);
-  const isFeatureSelected =
-    selected.type === 'feature' && selected.key === feature.keyword;
-  const hasFileSelected =
-    selected.type === 'file' &&
-    selected.featureKeyword === feature.keyword &&
-    feature.files?.some((f) => f.path === selected.key);
-
-  // Auto-expand when a file inside is selected
-  useEffect(() => {
-    if (hasFileSelected) setIsOpen(true);
-  }, [hasFileSelected]);
-
-  return (
-    <div className="max-w-full overflow-hidden">
-      {/* Feature row */}
-      <div
-        className={`flex cursor-pointer select-none items-center gap-1.5 overflow-hidden rounded py-1.5 font-mono text-sm transition-colors ${
-          isFeatureSelected
-            ? 'bg-secondary text-foreground'
-            : 'hover:bg-secondary text-foreground'
-        }`}
-        style={{ paddingLeft: '8px', paddingRight: '8px' }}
-        onClick={onSelectFeature}
-      >
-        {/* Chevron — toggle only */}
-        <span
-          className="shrink-0 text-muted-foreground hover:text-foreground transition-colors"
-          onClick={(e) => {
-            e.stopPropagation();
-            setIsOpen((prev) => !prev);
-          }}
-        >
-          {isOpen ? (
-            <ChevronDown className="h-4 w-4" />
-          ) : (
-            <ChevronRight className="h-4 w-4" />
-          )}
-        </span>
-        <span className="min-w-0 flex-1 truncate flex gap-0.5 items-center capitalize">
-          <Layers className="h-4 w-4 text-muted-foreground mr-1" />
-          {feature.name}
-        </span>
-        <span className="shrink-0 text-xs text-muted-foreground">
-          {feature.fileCount}
-        </span>
-      </div>
-
-      {/* Files under feature */}
-      {isOpen && feature.files?.length > 0 && (
-        <div className="relative mt-0.5">
-          <span
-            className="absolute top-0 bottom-0 w-[1.5px] bg-secondary"
-            style={{ left: '15px' }}
-          />
-          <div className="space-y-0.5">
-            {feature.files.map((file) => (
-              <div
-                key={file.path}
-                className={`flex cursor-pointer select-none items-center gap-1.5 overflow-hidden rounded py-1.5 font-mono text-sm transition-colors ${
-                  selected.type === 'file' &&
-                  selected.key === file.path &&
-                  selected.featureKeyword === feature.keyword
-                    ? 'bg-secondary text-foreground'
-                    : 'hover:bg-secondary text-foreground'
-                }`}
-                style={{ paddingLeft: '30px', paddingRight: '8px' }}
-                onClick={() => onSelectFile(file.path, feature.keyword)}
-              >
-                <span className="shrink-0 text-muted-foreground">
-                  <File className="h-4 w-4" />
-                </span>
-                <span className="min-w-0 flex-1 truncate">
-                  {file.path.split('/').pop()}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      <OverviewSidebar
+        features={features}
+        activeSelection={activeSelection}
+        onSelectProject={() => setSelected({ type: 'project', key: 'overview' })}
+        onSelectFeature={(keyword) =>
+          setSelected({ type: 'feature', key: keyword })
+        }
+        onSelectFile={(path, featureKeyword) =>
+          setSelected({ type: 'file', key: path, featureKeyword })
+        }
+      />
+      <OverviewContent
+        hasDocs={hasDocs}
+        selectedContent={selectedContent}
+        viewportRef={rightPanelViewportRef}
+      />
     </div>
   );
 }
 
 /* ── Content Pane ── */
-function ContentPane({ content, onRegenerate }) {
+function ContentPane({ content }) {
   const { type, docs } = content;
-  const [regenerating, setRegenerating] = useState(false);
-
-  const handleRegenClick = async () => {
-    setRegenerating(true);
-    const key =
-      type === 'project'
-        ? null
-        : type === 'feature'
-          ? content.keyword
-          : content.path;
-    await onRegenerate(type, key);
-    setRegenerating(false);
-  };
 
   return (
     <div className="mx-auto max-w-4xl space-y-10 animate-in fade-in duration-300 p-10 md:p-16 lg:p-20">
@@ -576,7 +459,7 @@ function sanitizeMermaid(raw) {
   s = s.replace(/^(\s*\S+\s*)--(?!>)(\s*\S+)/gm, '$1-->$2');
   // Ensure node IDs don't have special chars: fix common pattern like A.B[label] → A_B[label]
   s = s.replace(
-    /^(\s*)([A-Za-z][A-Za-z0-9]*)[\-\.\/]([A-Za-z][A-Za-z0-9]*)(\[)/gm,
+    /^(\s*)([A-Za-z][A-Za-z0-9]*)[-./]([A-Za-z][A-Za-z0-9]*)(\[)/gm,
     '$1$2_$3$4',
   );
   return s;
@@ -590,10 +473,6 @@ function MermaidDiagram({ chart }) {
   const [error, setError] = useState(null);
 
   useEffect(() => {
-    if (!chart) {
-      setSvg('');
-      return;
-    }
     let cancelled = false;
 
     async function render() {

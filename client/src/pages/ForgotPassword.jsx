@@ -24,7 +24,7 @@ export default function ForgotPassword() {
       const data = await authAPI.forgotPassword(email);
       setSuccess(
         data?.message ||
-          'If this email is registered, a password reset code has been sent.',
+          'Password reset code sent to your email. Check your inbox (and spam).',
       );
       navigate(`/reset-password?email=${encodeURIComponent(email)}`, {
         replace: true,

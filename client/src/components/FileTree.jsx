@@ -36,15 +36,17 @@ function FolderNode({ name, node, depth, onSelectFile, selectedPath }) {
   return (
     <div style={{ marginLeft: depth > 0 ? 12 : 0 }}>
       {name !== 'root' && (
-        <div
-          className="flex cursor-pointer items-center gap-1 rounded px-2 py-1 hover:bg-accent hover:text-accent-foreground transition-colors"
+        <button
+          type="button"
+          className="flex w-full cursor-pointer items-center gap-1 rounded px-2 py-1 text-left hover:bg-accent hover:text-accent-foreground transition-colors"
           onClick={() => setExpanded(!expanded)}
+          aria-expanded={expanded}
         >
           <span className="text-muted-foreground">
             {expanded ? '📂' : '📁'}
           </span>
           <span className="text-sm font-medium text-foreground">{name}</span>
-        </div>
+        </button>
       )}
 
       {(expanded || name === 'root') && hasChildren && (
@@ -96,9 +98,10 @@ function FileNode({ file, depth, onSelect, isSelected }) {
   };
 
   return (
-    <div
+    <button
+      type="button"
       style={{ marginLeft: depth * 12 }}
-      className={`flex cursor-pointer items-center gap-1 rounded px-2 py-1 transition-colors ${
+      className={`flex w-full cursor-pointer items-center gap-1 rounded px-2 py-1 text-left transition-colors ${
         isSelected
           ? 'bg-primary text-primary-foreground'
           : 'hover:bg-accent hover:text-accent-foreground'
@@ -108,7 +111,7 @@ function FileNode({ file, depth, onSelect, isSelected }) {
       <span>{getIcon(file.type)}</span>
       <span className="text-sm text-foreground">{file.name}</span>
       <span className="ml-auto text-xs text-muted-foreground">{file.type}</span>
-    </div>
+    </button>
   );
 }
 

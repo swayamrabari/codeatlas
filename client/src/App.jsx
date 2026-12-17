@@ -52,6 +52,8 @@ function RootRoute() {
 function DashboardEntry() {
   const { user } = useAuth();
 
+  //
+
   if (user?.isAdmin) {
     return <Navigate to="/admin" replace />;
   }

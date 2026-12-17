@@ -2,6 +2,7 @@
 import { createContext, useContext, useEffect } from 'react';
 
 const ThemeContext = createContext(null);
+const THEME_VALUE = { theme: 'dark' };
 
 export function ThemeProvider({ children }) {
   useEffect(() => {
@@ -10,7 +11,7 @@ export function ThemeProvider({ children }) {
   }, []);
 
   return (
-    <ThemeContext.Provider value={{ theme: 'dark' }}>
+    <ThemeContext.Provider value={THEME_VALUE}>
       {children}
     </ThemeContext.Provider>
   );

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 function readStoredValue(storageKey, fallbackValue) {
   if (!storageKey || typeof window === 'undefined') return fallbackValue;
@@ -17,30 +17,15 @@ export function buildProjectTabStateKey(projectId, tabName, stateName) {
 }
 
 export function usePersistentState(storageKey, initialValue) {
-  const resolvedInitialRef = useRef();
-  const skipNextWriteRef = useRef(false);
-
-  if (resolvedInitialRef.current === undefined) {
-    resolvedInitialRef.current =
-      typeof initialValue === 'function' ? initialValue() : initialValue;
-  }
-
   const [state, setState] = useState(() =>
-    readStoredValue(storageKey, resolvedInitialRef.current),
+    readStoredValue(
+      storageKey,
+      typeof initialValue === 'function' ? initialValue() : initialValue,
+    ),
   );
 
   useEffect(() => {
-    skipNextWriteRef.current = true;
-    setState(readStoredValue(storageKey, resolvedInitialRef.current));
-  }, [storageKey]);
-
-  useEffect(() => {
     if (!storageKey || typeof window === 'undefined') return;
-
-    if (skipNextWriteRef.current) {
-      skipNextWriteRef.current = false;
-      return;
-    }
 
     try {
       if (state === undefined) {

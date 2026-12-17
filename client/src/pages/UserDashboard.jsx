@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { projectAPI } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
@@ -22,7 +22,6 @@ import {
   Package,
   Clock,
   FileCode2,
-  ArrowRight,
   Sparkles,
   AlertCircle,
   Check,
@@ -34,46 +33,47 @@ import {
 
 /* ── Palette: one accent colour per card slot (cycles) ── */
 
+const STATUS_CONFIG = {
+  ready: {
+    label: 'Ready',
+    cls: 'bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/30',
+    pulse: false,
+  },
+  documenting: {
+    label: 'Generating Docs…',
+    cls: 'bg-blue-500/15 text-blue-400 ring-1 ring-blue-500/30',
+    pulse: true,
+  },
+  analyzing: {
+    label: 'Analyzing',
+    cls: 'bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/30',
+    pulse: true,
+  },
+  scanning: {
+    label: 'Scanning',
+    cls: 'bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/30',
+    pulse: true,
+  },
+  uploading: {
+    label: 'Uploading',
+    cls: 'bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/30',
+    pulse: true,
+  },
+  processing: {
+    label: 'Processing',
+    cls: 'bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/30',
+    pulse: true,
+  },
+  failed: {
+    label: 'Failed',
+    cls: 'bg-red-500/15 text-red-400 ring-1 ring-red-500/30',
+    pulse: false,
+  },
+};
+
 function statusConfig(status) {
-  const cfg = {
-    ready: {
-      label: 'Ready',
-      cls: 'bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/30',
-      pulse: false,
-    },
-    documenting: {
-      label: 'Generating Docs…',
-      cls: 'bg-blue-500/15 text-blue-400 ring-1 ring-blue-500/30',
-      pulse: true,
-    },
-    analyzing: {
-      label: 'Analyzing',
-      cls: 'bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/30',
-      pulse: true,
-    },
-    scanning: {
-      label: 'Scanning',
-      cls: 'bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/30',
-      pulse: true,
-    },
-    uploading: {
-      label: 'Uploading',
-      cls: 'bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/30',
-      pulse: true,
-    },
-    processing: {
-      label: 'Processing',
-      cls: 'bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/30',
-      pulse: true,
-    },
-    failed: {
-      label: 'Failed',
-      cls: 'bg-red-500/15 text-red-400 ring-1 ring-red-500/30',
-      pulse: false,
-    },
-  };
   return (
-    cfg[status] ?? {
+    STATUS_CONFIG[status] ?? {
       label: status,
       cls: 'bg-muted text-muted-foreground',
       pulse: false,
@@ -134,13 +134,360 @@ function formatDate(iso) {
   });
 }
 
-export default function UserDashboard() {
-  const { user } = useAuth();
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
+function initials(name = '') {
+  return name
+    .split(' ')
+    .map((word) => word[0])
+    .join('')
+    .toUpperCase()
+    .slice(0, 2);
+}
 
-  const [deleteTarget, setDeleteTarget] = useState(null);
-  const [deleting, setDeleting] = useState(false);
+function DashboardHero({ user, onNewProject }) {
+  return (
+    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="flex items-center gap-4">
+        <div className="relative shrink-0">
+          <div className="flex h-13 w-13 items-center justify-center rounded-full bg-primary text-primary-foreground text-2xl font-bold select-none">
+            {initials(user?.name)}
+          </div>
+        </div>
+        <div>
+          <h1 className="text-2xl font-bold text-foreground leading-tight">
+            {user?.name?.split(' ')[0]}
+          </h1>
+          <p className="text-sm font-medium text-muted-foreground">
+            {user?.email}
+          </p>
+        </div>
+      </div>
+
+      <Button
+        onClick={onNewProject}
+        size="lg"
+        className="gap-2.5 shrink-0"
+      >
+        <Upload className="h-4 w-4 stroke-[2.5px]" />
+        New Project
+      </Button>
+    </div>
+  );
+}
+
+function EmptyProjects({ onUpload }) {
+  return (
+    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-muted/10 py-24 gap-6 text-center">
+      <div className="relative">
+        <div className="flex h-20 w-20 items-center justify-center rounded-2xl bg-muted/60">
+          <FolderOpen className="h-9 w-9 text-muted-foreground" />
+        </div>
+        <div className="absolute -top-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full bg-primary">
+          <Sparkles className="h-3.5 w-3.5 text-primary-foreground" />
+        </div>
+      </div>
+      <div className="space-y-1.5 max-w-xs">
+        <p className="text-lg font-bold text-foreground">No projects yet</p>
+        <p className="text-sm text-muted-foreground leading-relaxed">
+          Upload a ZIP archive or connect a GitHub repository to start exploring
+          your codebase with AI.
+        </p>
+      </div>
+      <Button onClick={onUpload} size="lg" className="gap-2 rounded-xl">
+        <Upload className="h-4 w-4" />
+        Upload your first project
+      </Button>
+    </div>
+  );
+}
+
+function ProjectCardActions({ project, isOwner, onOpenShare, onOpenDelete }) {
+  if (!isOwner) return null;
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={(event) => onOpenShare(event, project)}
+        className="absolute top-4 p-1 right-12 z-20 flex h-7 w-7 items-center justify-center rounded-md text-blue-400 bg-blue-500/10 opacity-0 group-hover:opacity-100 hover:bg-blue-500/20 transition-colors"
+        title="Share project"
+        aria-label={`Share ${project.name}`}
+      >
+        <Share2 className="h-4 w-4" />
+      </button>
+
+      <button
+        type="button"
+        onClick={(event) => onOpenDelete(event, project)}
+        className="absolute top-4 p-1 right-4 z-20 flex h-7 w-7 items-center justify-center rounded-md text-destructive bg-destructive/10 opacity-0 group-hover:opacity-100 hover:bg-destructive/20 hover:text-destructive transition-colors"
+        title="Delete project"
+        aria-label={`Delete ${project.name}`}
+      >
+        <Trash2 className="h-4 w-4" />
+      </button>
+    </>
+  );
+}
+
+function ProjectCardHeader({ project, isGit }) {
+  return (
+    <div className="flex items-start gap-3 pr-6">
+      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md p-1 text-blue-500 bg-blue-500/20">
+        {isGit ? (
+          <GitBranch className="h-6 w-6" />
+        ) : (
+          <Package className="h-6 w-6" />
+        )}
+      </div>
+      <div className="min-w-0 flex-1 pt-0.5">
+        <h3 className="text-sm font-bold text-foreground leading-snug truncate">
+          {project.name}
+        </h3>
+        <p className="text-xs text-muted-foreground mt-0.5 font-medium">
+          {isGit ? 'GitHub Repository' : 'ZIP Upload'}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function ProjectOwnershipLine({ project, isOwner }) {
+  if (isOwner) {
+    return (
+      <div className="text-[11px] text-muted-foreground font-medium flex items-center gap-1.5">
+        <Users className="h-3 w-3" />
+        Proprietor · Shared with {project.sharedCount || 0}
+      </div>
+    );
+  }
+
+  const proprietorName =
+    project.proprietor?.name || project.proprietor?.email || 'Unknown';
+  return (
+    <div className="text-[11px] text-muted-foreground font-medium flex items-center gap-1.5">
+      <User2 className="h-3 w-3" />
+      Shared by {proprietorName}
+    </div>
+  );
+}
+
+function ProjectMetaRow({ project, isOwner }) {
+  const accessClass = isOwner
+    ? 'bg-indigo-500/15 text-indigo-300 ring-indigo-500/30'
+    : 'bg-cyan-500/15 text-cyan-300 ring-cyan-500/30';
+
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center gap-2 flex-wrap">
+        <StatusBadge status={project.status} />
+        <span
+          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold tracking-wide ring-1 ${accessClass}`}
+        >
+          {isOwner ? 'Proprietor' : 'Shared'}
+        </span>
+        <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground font-medium">
+          <FileCode2 className="h-3 w-3" />
+          {project.stats?.totalFiles ?? 0}
+        </span>
+      </div>
+
+      <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground shrink-0">
+        <Clock className="h-3 w-3" />
+        {formatDate(project.createdAt)}
+      </div>
+    </div>
+  );
+}
+
+function ProjectCard({ project, onOpenShare, onOpenDelete }) {
+  const isGit = project.uploadType === 'github';
+  const isOwner = project.accessType === 'owner';
+  const destination =
+    project.status === 'documenting' && isOwner
+      ? `/upload?resume=${project._id}`
+      : `/project/${project._id}`;
+  const projectType = project.stats?.projectType || 'Unknown';
+  const description =
+    project.description ||
+    `${projectType.slice(0, 1).toUpperCase()}${projectType.slice(
+      1,
+    )} project with ${project.stats?.totalFiles || 0} files analyzed.`;
+
+  return (
+    <div className="group relative flex flex-col rounded-2xl border border-border bg-card overflow-hidden transition-colors duration-200">
+      <ProjectCardActions
+        project={project}
+        isOwner={isOwner}
+        onOpenShare={onOpenShare}
+        onOpenDelete={onOpenDelete}
+      />
+
+      <Link
+        to={destination}
+        className="absolute inset-0 z-0 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        aria-label={`Open ${project.name}`}
+      />
+
+      <div className="pointer-events-none relative z-10 flex flex-1 flex-col gap-4 p-6">
+        <ProjectCardHeader project={project} isGit={isGit} />
+
+        <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2 flex-1">
+          {description}
+        </p>
+
+        <ProjectOwnershipLine project={project} isOwner={isOwner} />
+
+        <div className="border-t border-border" />
+
+        <ProjectMetaRow project={project} isOwner={isOwner} />
+      </div>
+    </div>
+  );
+}
+
+function DeleteProjectDialog({ target, deleting, onClose, onDelete }) {
+  return (
+    <Dialog open={!!target} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Delete project?</DialogTitle>
+          <DialogDescription>
+            Are you sure you want to delete {target?.name}? <br />
+            This action cannot be undone.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter className="gap-2">
+          <Button variant="outline" onClick={onClose} disabled={deleting}>
+            Cancel
+          </Button>
+          <Button
+            variant="destructiveoutline"
+            onClick={onDelete}
+            disabled={deleting}
+          >
+            <span className="flex items-center gap-2">
+              {deleting ? 'Deleting…' : 'Delete'}
+            </span>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ShareProjectDialog({
+  target,
+  search,
+  onSearchChange,
+  loading,
+  saving,
+  error,
+  suggestions,
+  selectedEmails,
+  onAddEmail,
+  onRemoveEmail,
+  onClose,
+  onSave,
+}) {
+  return (
+    <Dialog open={!!target} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            Share Project
+          </DialogTitle>
+          <DialogDescription>
+            Share {target?.name} by selecting user emails from suggestions.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-3">
+          <Input
+            value={search}
+            onChange={(event) => onSearchChange(event.target.value)}
+            placeholder="Search users by email"
+            disabled={loading || saving}
+          />
+
+          {error ? (
+            <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {error}
+            </div>
+          ) : null}
+
+          {search && (
+            <div className="max-h-36 overflow-auto rounded-md">
+              {loading ? (
+                <div className="px-3 py-2 text-sm text-muted-foreground">
+                  Loading current share settings...
+                </div>
+              ) : suggestions.length === 0 ? (
+                <div className="text-sm text-muted-foreground">
+                  No users found.
+                </div>
+              ) : (
+                suggestions.map((entry) => (
+                  <button
+                    key={entry.email || entry._id}
+                    type="button"
+                    onClick={() => onAddEmail(entry.email)}
+                    className="w-full px-3 py-2 text-left bg-accent transition-colors"
+                  >
+                    <p className="text-sm rounded-2xl font-medium text-foreground">
+                      {entry.email}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {entry.name}
+                    </p>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+
+          <div className="space-y-2">
+            {selectedEmails.length === 0 ? (
+              <div className="text-sm text-muted-foreground">
+                No users selected.
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {selectedEmails.map((email) => (
+                  <span
+                    key={email}
+                    className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-1 text-xs"
+                  >
+                    <Check className="h-3 w-3" />
+                    {email}
+                    <button
+                      type="button"
+                      onClick={() => onRemoveEmail(email)}
+                      className="rounded-full p-0.5 hover:bg-background"
+                      aria-label={`Remove ${email}`}
+                      disabled={saving}
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <DialogFooter className="gap-2">
+          <Button variant="outline" onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
+          <Button onClick={onSave} disabled={loading || saving}>
+            {saving ? 'Saving...' : 'Save Sharing'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function useProjectSharing(queryClient) {
   const [shareTarget, setShareTarget] = useState(null);
   const [shareLoading, setShareLoading] = useState(false);
   const [shareSaving, setShareSaving] = useState(false);
@@ -148,34 +495,14 @@ export default function UserDashboard() {
   const [shareSuggestions, setShareSuggestions] = useState([]);
   const [selectedShareEmails, setSelectedShareEmails] = useState([]);
   const [shareError, setShareError] = useState('');
-  const [error, setError] = useState('');
-
-  const {
-    data: projectsRes,
-    isLoading: loading,
-    isError: hasProjectsError,
-  } = useQuery({
-    queryKey: ['userProjects'],
-    queryFn: () => projectAPI.listProjects(),
-    staleTime: 2 * 60 * 1000,
-    gcTime: 30 * 60 * 1000,
-    refetchOnWindowFocus: false,
-  });
-
-  const projects = Array.isArray(projectsRes?.data) ? projectsRes.data : [];
 
   const selectedEmailSet = useMemo(
-    () => new Set(selectedShareEmails.map((e) => e.toLowerCase())),
+    () => new Set(selectedShareEmails.map((email) => email.toLowerCase())),
     [selectedShareEmails],
   );
 
-  const openDeleteDialog = (e, project) => {
-    e.stopPropagation();
-    setDeleteTarget(project);
-  };
-
-  const openShareDialog = async (e, project) => {
-    e.stopPropagation();
+  const openShareDialog = async (event, project) => {
+    event.stopPropagation();
     if (project.accessType !== 'owner') return;
 
     setShareError('');
@@ -198,10 +525,10 @@ export default function UserDashboard() {
         : [];
       setSelectedShareEmails([...new Set(emails)]);
     } catch (err) {
-      const msg =
+      const message =
         err?.response?.data?.error ||
         'Failed to load sharing settings. Please try again.';
-      setShareError(msg);
+      setShareError(message);
     } finally {
       setShareLoading(false);
     }
@@ -222,7 +549,7 @@ export default function UserDashboard() {
       .trim()
       .toLowerCase();
     if (!normalized || selectedEmailSet.has(normalized)) return;
-    setSelectedShareEmails((prev) => [...prev, normalized]);
+    setSelectedShareEmails((previous) => [...previous, normalized]);
     setShareSearch('');
     setShareSuggestions([]);
   };
@@ -231,8 +558,8 @@ export default function UserDashboard() {
     const normalized = String(email || '')
       .trim()
       .toLowerCase();
-    setSelectedShareEmails((prev) =>
-      prev.filter((item) => item !== normalized),
+    setSelectedShareEmails((previous) =>
+      previous.filter((item) => item !== normalized),
     );
   };
 
@@ -250,10 +577,10 @@ export default function UserDashboard() {
       queryClient.invalidateQueries({ queryKey: ['userProjects'] });
       closeShareDialog();
     } catch (err) {
-      const msg =
+      const message =
         err?.response?.data?.error ||
         'Failed to update sharing. Please try again.';
-      setShareError(msg);
+      setShareError(message);
     } finally {
       setShareSaving(false);
     }
@@ -280,6 +607,107 @@ export default function UserDashboard() {
     return () => clearTimeout(handle);
   }, [shareSearch, shareTarget, selectedEmailSet]);
 
+  return {
+    shareTarget,
+    shareLoading,
+    shareSaving,
+    shareSearch,
+    setShareSearch,
+    shareSuggestions,
+    selectedShareEmails,
+    shareError,
+    openShareDialog,
+    closeShareDialog,
+    addShareEmail,
+    removeShareEmail,
+    saveProjectShares,
+  };
+}
+
+function ProjectsSection({
+  loading,
+  projects,
+  error,
+  hasProjectsError,
+  onUpload,
+  onOpenShare,
+  onOpenDelete,
+}) {
+  return (
+    <section className="space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-xl font-bold text-foreground">Your Projects</h2>
+          {!loading && projects.length > 0 && (
+            <p className="text-sm font-medium text-muted-foreground mt-0.5">
+              {projects.length} Project{projects.length !== 1 ? 's' : ''} ·{' '}
+              {projects.filter((project) => project.status === 'ready').length}{' '}
+              Ready
+            </p>
+          )}
+        </div>
+      </div>
+
+      {(error || hasProjectsError) && (
+        <div className="flex items-center gap-3 rounded-xl border border-destructive/30 bg-destructive/8 px-4 py-3 text-sm text-destructive">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          {error || 'Failed to load projects. Please refresh.'}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {Array.from({ length: 6 }).map((_, index) => (
+            <ProjectCardSkeleton key={index} />
+          ))}
+        </div>
+      ) : projects.length === 0 ? (
+        <EmptyProjects onUpload={onUpload} />
+      ) : (
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {projects.map((project) => (
+            <ProjectCard
+              key={project._id}
+              project={project}
+              onOpenShare={onOpenShare}
+              onOpenDelete={onOpenDelete}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export default function UserDashboard() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState('');
+  const sharing = useProjectSharing(queryClient);
+
+  const {
+    data: projectsRes,
+    isLoading: loading,
+    isError: hasProjectsError,
+  } = useQuery({
+    queryKey: ['userProjects'],
+    queryFn: () => projectAPI.listProjects(),
+    staleTime: 2 * 60 * 1000,
+    gcTime: 30 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+
+  const projects = Array.isArray(projectsRes?.data) ? projectsRes.data : [];
+
+  const openDeleteDialog = (event, project) => {
+    event.stopPropagation();
+    setDeleteTarget(project);
+  };
+
   const handleDelete = async () => {
     if (!deleteTarget) return;
     setDeleting(true);
@@ -303,374 +731,48 @@ export default function UserDashboard() {
     }
   };
 
-  const initials = (name = '') =>
-    name
-      .split(' ')
-      .map((w) => w[0])
-      .join('')
-      .toUpperCase()
-      .slice(0, 2);
-
   return (
     <div className="min-h-screen bg-background text-foreground">
       <Header />
 
       <main className="mx-auto max-w-7xl px-6 py-12 space-y-12">
-        {/* ── Hero Banner ── */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div className="flex items-center gap-4">
-            {/* Avatar */}
-            <div className="relative shrink-0">
-              <div className="flex h-13 w-13 items-center justify-center rounded-full bg-primary text-primary-foreground text-2xl font-bold select-none">
-                {initials(user?.name)}
-              </div>
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold text-foreground leading-tight">
-                {user?.name?.split(' ')[0]}
-              </h1>
-              <p className="text-sm font-medium text-muted-foreground">
-                {user?.email}
-              </p>
-            </div>
-          </div>
+        <DashboardHero
+          user={user}
+          onNewProject={() => navigate('/upload')}
+        />
 
-          <Button
-            onClick={() => navigate('/upload')}
-            size="lg"
-            className="gap-2.5 shrink-0"
-          >
-            <Upload className="h-4 w-4 stroke-[2.5px]" />
-            New Project
-          </Button>
-        </div>
-
-        {/* ── Projects Section ── */}
-        <section className="space-y-6">
-          {/* Section heading */}
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-xl font-bold text-foreground">
-                Your Projects
-              </h2>
-              {!loading && projects.length > 0 && (
-                <p className="text-sm font-medium text-muted-foreground mt-0.5">
-                  {projects.length} Project{projects.length !== 1 ? 's' : ''} ·{' '}
-                  {projects.filter((p) => p.status === 'ready').length} Ready
-                </p>
-              )}
-            </div>
-          </div>
-
-          {(error || hasProjectsError) && (
-            <div className="flex items-center gap-3 rounded-xl border border-destructive/30 bg-destructive/8 px-4 py-3 text-sm text-destructive">
-              <AlertCircle className="h-4 w-4 shrink-0" />
-              {error || 'Failed to load projects. Please refresh.'}
-            </div>
-          )}
-
-          {/* Grid */}
-          {loading ? (
-            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {Array.from({ length: 6 }).map((_, i) => (
-                <ProjectCardSkeleton key={i} />
-              ))}
-            </div>
-          ) : projects.length === 0 ? (
-            /* ── Empty State ── */
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-muted/10 py-24 gap-6 text-center">
-              <div className="relative">
-                <div className="flex h-20 w-20 items-center justify-center rounded-2xl bg-muted/60">
-                  <FolderOpen className="h-9 w-9 text-muted-foreground" />
-                </div>
-                <div className="absolute -top-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full bg-primary">
-                  <Sparkles className="h-3.5 w-3.5 text-primary-foreground" />
-                </div>
-              </div>
-              <div className="space-y-1.5 max-w-xs">
-                <p className="text-lg font-bold text-foreground">
-                  No projects yet
-                </p>
-                <p className="text-sm text-muted-foreground leading-relaxed">
-                  Upload a ZIP archive or connect a GitHub repository to start
-                  exploring your codebase with AI.
-                </p>
-              </div>
-              <Button
-                onClick={() => navigate('/upload')}
-                size="lg"
-                className="gap-2 rounded-xl"
-              >
-                <Upload className="h-4 w-4" />
-                Upload your first project
-              </Button>
-            </div>
-          ) : (
-            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {projects.map((project) => {
-                const isGit = project.uploadType === 'github';
-                const isOwner = project.accessType === 'owner';
-                const proprietorName =
-                  project.proprietor?.name ||
-                  project.proprietor?.email ||
-                  'Unknown';
-                return (
-                  <div
-                    key={project._id}
-                    onClick={() =>
-                      project.status === 'documenting' && isOwner
-                        ? navigate(`/upload?resume=${project._id}`)
-                        : navigate(`/project/${project._id}`)
-                    }
-                    className={`group relative flex flex-col rounded-2xl border border-border bg-card overflow-hidden cursor-pointer transition-all duration-200`}
-                  >
-                    {isOwner ? (
-                      <>
-                        <button
-                          onClick={(e) => openShareDialog(e, project)}
-                          className="absolute top-4 p-1 right-12 z-10 flex h-7 w-7 items-center justify-center rounded-md text-blue-400 bg-blue-500/10 opacity-0 group-hover:opacity-100 hover:bg-blue-500/20 transition-all"
-                          title="Share project"
-                        >
-                          <Share2 className="h-4 w-4" />
-                        </button>
-
-                        {/* Delete button */}
-                        <button
-                          onClick={(e) => openDeleteDialog(e, project)}
-                          className="absolute top-4 p-1 right-4 z-10 flex h-7 w-7 items-center justify-center rounded-md text-destructive bg-destructive/10 opacity-0 group-hover:opacity-100 hover:bg-destructive/20 hover:text-destructive transition-all"
-                          title="Delete project"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </>
-                    ) : null}
-
-                    <div className="flex flex-col flex-1 p-6 gap-4">
-                      {/* Icon + name */}
-                      <div className="flex items-start gap-3 pr-6">
-                        <div
-                          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-md p-1 transition-transform text-blue-500 bg-blue-500/20 duration-200`}
-                        >
-                          {isGit ? (
-                            <GitBranch className="h-6 w-6" />
-                          ) : (
-                            <Package className="h-6 w-6" />
-                          )}
-                        </div>
-                        <div className="min-w-0 flex-1 pt-0.5">
-                          <h3 className="text-sm font-bold text-foreground leading-snug truncate">
-                            {project.name}
-                          </h3>
-                          <p className="text-xs text-muted-foreground mt-0.5 font-medium">
-                            {isGit ? 'GitHub Repository' : 'ZIP Upload'}
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* Description */}
-                      <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2 flex-1">
-                        {project.description ||
-                          `${
-                            project.stats?.projectType
-                              .slice(0, 1)[0]
-                              .toUpperCase() +
-                              project.stats?.projectType.slice(1) || 'Unknown'
-                          } project with ${project.stats?.totalFiles || 0} files analyzed.`}
-                      </p>
-
-                      <div className="text-[11px] text-muted-foreground font-medium flex items-center gap-1.5">
-                        {isOwner ? (
-                          <>
-                            <Users className="h-3 w-3" />
-                            Proprietor · Shared with {project.sharedCount || 0}
-                          </>
-                        ) : (
-                          <>
-                            <User2 className="h-3 w-3" />
-                            Shared by {proprietorName}
-                          </>
-                        )}
-                      </div>
-
-                      {/* Divider */}
-                      <div className="border-t border-border" />
-
-                      {/* Footer meta */}
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <StatusBadge status={project.status} />
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold tracking-wide ring-1 ${
-                              isOwner
-                                ? 'bg-indigo-500/15 text-indigo-300 ring-indigo-500/30'
-                                : 'bg-cyan-500/15 text-cyan-300 ring-cyan-500/30'
-                            }`}
-                          >
-                            {isOwner ? 'Proprietor' : 'Shared'}
-                          </span>
-                          <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground font-medium">
-                            <FileCode2 className="h-3 w-3" />
-                            {project.stats?.totalFiles ?? 0}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground shrink-0">
-                          <Clock className="h-3 w-3" />
-                          {formatDate(project.createdAt)}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
+        <ProjectsSection
+          loading={loading}
+          projects={projects}
+          error={error}
+          hasProjectsError={hasProjectsError}
+          onUpload={() => navigate('/upload')}
+          onOpenShare={sharing.openShareDialog}
+          onOpenDelete={openDeleteDialog}
+        />
       </main>
 
-      {/* ── Delete Confirmation Dialog ── */}
-      <Dialog
-        open={!!deleteTarget}
-        onOpenChange={(open) => !open && setDeleteTarget(null)}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Delete project?</DialogTitle>
-            <DialogDescription>
-              Are you sure you want to delete {deleteTarget?.name}? <br />
-              This action cannot be undone.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="gap-2">
-            <Button
-              variant="outline"
-              onClick={() => setDeleteTarget(null)}
-              disabled={deleting}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructiveoutline"
-              onClick={handleDelete}
-              disabled={deleting}
-            >
-              {deleting ? (
-                <span className="flex items-center gap-2">Deleting…</span>
-              ) : (
-                <span className="flex items-center gap-2">Delete</span>
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <DeleteProjectDialog
+        target={deleteTarget}
+        deleting={deleting}
+        onClose={() => setDeleteTarget(null)}
+        onDelete={handleDelete}
+      />
 
-      {/* ── Share Dialog ── */}
-      <Dialog
-        open={!!shareTarget}
-        onOpenChange={(open) => !open && closeShareDialog()}
-      >
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              Share Project
-            </DialogTitle>
-            <DialogDescription>
-              Share {shareTarget?.name} by selecting user emails from
-              suggestions.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-3">
-            <Input
-              value={shareSearch}
-              onChange={(e) => setShareSearch(e.target.value)}
-              placeholder="Search users by email"
-              disabled={shareLoading || shareSaving}
-            />
-
-            {shareError ? (
-              <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                {shareError}
-              </div>
-            ) : null}
-
-            {shareSearch && (
-              <div className="max-h-36 overflow-auto rounded-md">
-                {shareLoading ? (
-                  <div className="px-3 py-2 text-sm text-muted-foreground">
-                    Loading current share settings...
-                  </div>
-                ) : shareSuggestions.length === 0 ? (
-                  <div className="text-sm text-muted-foreground">
-                    No users found.
-                  </div>
-                ) : (
-                  shareSuggestions.map((entry) => (
-                    <button
-                      key={entry._id}
-                      type="button"
-                      onClick={() => addShareEmail(entry.email)}
-                      className="w-full px-3 py-2 text-left bg-accent transition-colors"
-                    >
-                      <p className="text-sm rounded-2xl font-medium text-foreground">
-                        {entry.email}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {entry.name}
-                      </p>
-                    </button>
-                  ))
-                )}
-              </div>
-            )}
-
-            <div className="space-y-2">
-              {selectedShareEmails.length === 0 ? (
-                <div className="text-sm text-muted-foreground">
-                  No users selected.
-                </div>
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  {selectedShareEmails.map((email) => (
-                    <span
-                      key={email}
-                      className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-1 text-xs"
-                    >
-                      <Check className="h-3 w-3" />
-                      {email}
-                      <button
-                        type="button"
-                        onClick={() => removeShareEmail(email)}
-                        className="rounded-full p-0.5 hover:bg-background"
-                        aria-label={`Remove ${email}`}
-                        disabled={shareSaving}
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          <DialogFooter className="gap-2">
-            <Button
-              variant="outline"
-              onClick={closeShareDialog}
-              disabled={shareSaving}
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={saveProjectShares}
-              disabled={shareLoading || shareSaving}
-            >
-              {shareSaving ? 'Saving...' : 'Save Sharing'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ShareProjectDialog
+        target={sharing.shareTarget}
+        search={sharing.shareSearch}
+        onSearchChange={sharing.setShareSearch}
+        loading={sharing.shareLoading}
+        saving={sharing.shareSaving}
+        error={sharing.shareError}
+        suggestions={sharing.shareSuggestions}
+        selectedEmails={sharing.selectedShareEmails}
+        onAddEmail={sharing.addShareEmail}
+        onRemoveEmail={sharing.removeShareEmail}
+        onClose={sharing.closeShareDialog}
+        onSave={sharing.saveProjectShares}
+      />
     </div>
   );
 }

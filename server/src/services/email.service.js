@@ -1,7 +1,7 @@
 import { logger } from '../utils/logger.js';
 
 const OTP_EXPIRY_MINUTES = 10;
-const DEFAULT_BREVO_API_BASE_URL = 'https://api.brevo.com';
+const SENDGRID_API_URL = 'https://api.sendgrid.com/v3/mail/send';
 const DEFAULT_RETRY_ATTEMPTS = 2;
 const DEFAULT_RETRY_BACKOFF_MS = 350;
 const DEFAULT_REQUEST_TIMEOUT_MS = 10000;
@@ -78,28 +78,17 @@ function escapeHtmlWithLineBreaks(value) {
   return escapeHtml(value).replace(/\r?\n/g, '<br/>');
 }
 
-function getBrevoApiConfig() {
-  const apiBaseUrl =
-    getEnvString('BREVO_API_BASE_URL', DEFAULT_BREVO_API_BASE_URL) ||
-    DEFAULT_BREVO_API_BASE_URL;
-  const trimmedBaseUrl = apiBaseUrl.replace(/\/+$/, '');
-
-  const explicitEmailUrl = getEnvString('BREVO_EMAIL_API_URL');
-  const emailApiUrl = explicitEmailUrl || `${trimmedBaseUrl}/v3/smtp/email`;
-
-  const apiKey = sanitizeCredential(getEnvString('BREVO_API_KEY'));
-
+function getSendGridApiConfig() {
   return {
-    apiKey,
-    apiBaseUrl: trimmedBaseUrl,
-    emailApiUrl,
+    apiKey: sanitizeCredential(getEnvString('SENDGRID_API_KEY')),
+    apiUrl: SENDGRID_API_URL,
   };
 }
 
 function getConfiguredFromEmailCandidate() {
-  const primary = normalizeEmailAddress(process.env.BREVO_FROM_EMAIL);
+  const primary = normalizeEmailAddress(process.env.SENDGRID_FROM_EMAIL);
   if (primary) {
-    return { email: primary, source: 'BREVO_FROM_EMAIL' };
+    return { email: primary, source: 'SENDGRID_FROM_EMAIL' };
   }
 
   return { email: '', source: 'none' };
@@ -110,7 +99,7 @@ function getFromEmail() {
 
   if (!fromEmail) {
     throw new Error(
-      'BREVO_FROM_EMAIL is required when Brevo API credentials are configured. Add a verified sender email in your environment variables.',
+      'SENDGRID_FROM_EMAIL is required when SendGrid credentials are configured. Add a SendGrid-verified single sender email in your environment variables.',
     );
   }
 
@@ -118,18 +107,12 @@ function getFromEmail() {
     throw new Error(`${source} appears invalid.`);
   }
 
-  if (source !== 'BREVO_FROM_EMAIL') {
-    logger.warn(
-      `WARNING: Using ${source} for sender email. Prefer BREVO_FROM_EMAIL for clarity.`,
-    );
-  }
-
   return fromEmail;
 }
 
 function getFromField() {
   const fromEmail = getFromEmail();
-  const fromName = getEnvString('BREVO_FROM_NAME');
+  const fromName = getEnvString('SENDGRID_FROM_NAME');
 
   if (!fromName) {
     return { email: fromEmail };
@@ -143,19 +126,19 @@ function getFromField() {
 
 function getRetryConfig() {
   const attempts = toSafeInteger(
-    process.env.BREVO_RETRY_ATTEMPTS,
+    process.env.SENDGRID_RETRY_ATTEMPTS,
     DEFAULT_RETRY_ATTEMPTS,
     1,
     MAX_RETRY_ATTEMPTS,
   );
   const backoffMs = toSafeInteger(
-    process.env.BREVO_RETRY_BACKOFF_MS,
+    process.env.SENDGRID_RETRY_BACKOFF_MS,
     DEFAULT_RETRY_BACKOFF_MS,
     50,
     MAX_RETRY_BACKOFF_MS,
   );
   const requestTimeoutMs = toSafeInteger(
-    process.env.BREVO_REQUEST_TIMEOUT_MS,
+    process.env.SENDGRID_REQUEST_TIMEOUT_MS,
     DEFAULT_REQUEST_TIMEOUT_MS,
     1000,
     MAX_REQUEST_TIMEOUT_MS,
@@ -171,29 +154,29 @@ function delay(ms) {
 }
 
 function resolveProviderMode(contextLabel) {
-  const api = getBrevoApiConfig();
+  const api = getSendGridApiConfig();
   const fallbackEnabled = isConsoleFallbackEnabled();
 
   if (!api.apiKey) {
     if (fallbackEnabled) {
       logger.warn(
-        `WARNING: Brevo API key is not set. Using console fallback for ${contextLabel}.`,
+        `WARNING: SendGrid API key is not set. Using console fallback for ${contextLabel}.`,
       );
       return {
         mode: 'console',
-        reason: 'BREVO_API_KEY is not set',
+        reason: 'SENDGRID_API_KEY is not set',
       };
     }
 
     throw new Error(
-      'Brevo API credentials are required for email delivery. Configure BREVO_API_KEY and BREVO_FROM_EMAIL, or set ALLOW_EMAIL_CONSOLE_FALLBACK=true for local development only.',
+      'SendGrid credentials are required for email delivery. Configure SENDGRID_API_KEY and SENDGRID_FROM_EMAIL, or set ALLOW_EMAIL_CONSOLE_FALLBACK=true for local development only.',
     );
   }
 
-  return { mode: 'brevo-api' };
+  return { mode: 'sendgrid-api' };
 }
 
-function extractBrevoApiErrorDetails(error) {
+function extractSendGridApiErrorDetails(error) {
   const statusCode = Number(error?.statusCode || error?.responseCode) || 0;
   const code = String(error?.code || '')
     .trim()
@@ -209,23 +192,25 @@ function extractBrevoApiErrorDetails(error) {
   return {
     statusCode,
     code,
-    message: parts.join(' - ') || 'Unknown Brevo API error',
+    message: parts.join(' - ') || 'Unknown SendGrid API error',
   };
 }
 
-function isBrevoAuthError(details) {
+function isSendGridAuthError(details) {
   return [401, 403].includes(details.statusCode);
 }
 
-function isBrevoSenderError(details) {
-  if (![400, 422].includes(details.statusCode)) {
+function isSendGridSenderError(details) {
+  if (![400, 403, 422].includes(details.statusCode)) {
     return false;
   }
 
-  return /sender|from/i.test(details.message);
+  return /sender|from|permission|not verified|unauthorized/i.test(
+    details.message,
+  );
 }
 
-function isRetryableBrevoApiError(details) {
+function isRetryableSendGridApiError(details) {
   const retryableCodes = [
     'ETIMEOUT',
     'ETIMEDOUT',
@@ -250,27 +235,27 @@ function isRetryableBrevoApiError(details) {
   return details.statusCode >= 500 && details.statusCode <= 599;
 }
 
-function withBrevoAuthHint(message) {
-  return `${message}. Verify BREVO_API_KEY is valid and the service was restarted after secret updates.`;
+function withSendGridAuthHint(message) {
+  return `${message}. Verify SENDGRID_API_KEY is valid, has the "Mail Send" permission, and the service was restarted after secret updates.`;
 }
 
-function withBrevoSenderHint(message) {
-  return `${message}. Verify BREVO_FROM_EMAIL is a verified sender/domain in Brevo.`;
+function withSendGridSenderHint(message) {
+  return `${message}. Verify SENDGRID_FROM_EMAIL is a verified Single Sender in SendGrid (Settings → Sender Authentication).`;
 }
 
 function buildDeliveryErrorMessage(details) {
-  if (isBrevoAuthError(details)) {
-    return withBrevoAuthHint(details.message);
+  if (isSendGridAuthError(details)) {
+    return withSendGridAuthHint(details.message);
   }
 
-  if (isBrevoSenderError(details)) {
-    return withBrevoSenderHint(details.message);
+  if (isSendGridSenderError(details)) {
+    return withSendGridSenderHint(details.message);
   }
 
   return details.message;
 }
 
-function createBrevoApiError({ statusCode, code = '', message = '' }) {
+function createSendGridApiError({ statusCode, code = '', message = '' }) {
   const normalizedCode = String(code || '')
     .trim()
     .toUpperCase();
@@ -281,7 +266,7 @@ function createBrevoApiError({ statusCode, code = '', message = '' }) {
   if (normalizedCode) parts.push(`code=${normalizedCode}`);
   if (normalizedMessage) parts.push(normalizedMessage);
 
-  const error = new Error(parts.join(' - ') || 'Unknown Brevo API error');
+  const error = new Error(parts.join(' - ') || 'Unknown SendGrid API error');
   error.statusCode = Number(statusCode) || 0;
   error.code = normalizedCode;
   error.response = normalizedMessage;
@@ -298,31 +283,25 @@ function parseJsonSafely(rawBody) {
   }
 }
 
-function extractBrevoMessageId(parsedBody) {
+function extractSendGridMessageId(parsedBody) {
   const single = String(parsedBody?.messageId || '').trim();
   if (single) return single;
-
-  const multiple = Array.isArray(parsedBody?.messageIds)
-    ? parsedBody.messageIds
-    : [];
-  if (multiple.length === 0) return 'unknown';
-
-  return String(multiple[0] || '').trim() || 'unknown';
+  return 'accepted';
 }
 
-async function postToBrevoEmailApi({ apiConfig, payload, requestTimeoutMs }) {
+async function postToSendGridEmailApi({ apiConfig, payload, requestTimeoutMs }) {
   const controller = new AbortController();
   const timeoutHandle = setTimeout(() => {
     controller.abort();
   }, requestTimeoutMs);
 
   try {
-    const response = await fetch(apiConfig.emailApiUrl, {
+    const response = await fetch(apiConfig.apiUrl, {
       method: 'POST',
       headers: {
         Accept: 'application/json',
         'Content-Type': 'application/json',
-        'api-key': apiConfig.apiKey,
+        Authorization: `Bearer ${apiConfig.apiKey}`,
       },
       body: JSON.stringify(payload),
       signal: controller.signal,
@@ -332,26 +311,35 @@ async function postToBrevoEmailApi({ apiConfig, payload, requestTimeoutMs }) {
     const parsedBody = parseJsonSafely(rawBody);
 
     if (!response.ok) {
-      throw createBrevoApiError({
+      const firstError = Array.isArray(parsedBody?.errors)
+        ? parsedBody.errors[0]
+        : null;
+
+      throw createSendGridApiError({
         statusCode: response.status,
-        code: parsedBody?.code || parsedBody?.errorCode,
+        code:
+          firstError?.error_id ||
+          firstError?.code ||
+          parsedBody?.code ||
+          parsedBody?.errorCode,
         message:
+          firstError?.message ||
           parsedBody?.message ||
           parsedBody?.error ||
           rawBody ||
-          'Brevo API request failed',
+          'SendGrid API request failed',
       });
     }
 
     return {
       acceptedCount: 1,
       rejectedCount: 0,
-      messageId: extractBrevoMessageId(parsedBody),
+      messageId: extractSendGridMessageId(parsedBody),
       response: rawBody,
     };
   } catch (error) {
     if (error?.name === 'AbortError') {
-      throw createBrevoApiError({
+      throw createSendGridApiError({
         code: 'ETIMEOUT',
         message: `Request timeout after ${requestTimeoutMs}ms`,
       });
@@ -363,20 +351,20 @@ async function postToBrevoEmailApi({ apiConfig, payload, requestTimeoutMs }) {
   }
 }
 
-async function sendThroughBrevoApi({ contextLabel, payload }) {
-  const apiConfig = getBrevoApiConfig();
+async function sendThroughSendGridApi({ contextLabel, payload }) {
+  const apiConfig = getSendGridApiConfig();
   const { attempts, backoffMs, requestTimeoutMs } = getRetryConfig();
   let lastErrorMessage = '';
 
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
-      const acceptedMeta = await postToBrevoEmailApi({
+      const acceptedMeta = await postToSendGridEmailApi({
         apiConfig,
         payload,
         requestTimeoutMs,
       });
 
-      logger.info(`Brevo API accepted ${contextLabel}`, {
+      logger.info(`SendGrid API accepted ${contextLabel}`, {
         acceptedCount: acceptedMeta.acceptedCount,
         rejectedCount: acceptedMeta.rejectedCount,
         messageId: acceptedMeta.messageId,
@@ -391,15 +379,15 @@ async function sendThroughBrevoApi({ contextLabel, payload }) {
 
       return acceptedMeta;
     } catch (error) {
-      const details = extractBrevoApiErrorDetails(error);
+      const details = extractSendGridApiErrorDetails(error);
       const enrichedMessage = buildDeliveryErrorMessage(details);
       lastErrorMessage = enrichedMessage;
 
-      const retryable = isRetryableBrevoApiError(details);
+      const retryable = isRetryableSendGridApiError(details);
       const canRetry = retryable && attempt < attempts;
 
       logger.error(
-        `Brevo API ${contextLabel} attempt ${attempt}/${attempts} failed`,
+        `SendGrid API ${contextLabel} attempt ${attempt}/${attempts} failed`,
         {
           statusCode: details.statusCode || 'unknown',
           code: details.code || 'unknown',
@@ -415,7 +403,7 @@ async function sendThroughBrevoApi({ contextLabel, payload }) {
     }
   }
 
-  throw new Error(lastErrorMessage || `Brevo API ${contextLabel} failed`);
+  throw new Error(lastErrorMessage || `SendGrid API ${contextLabel} failed`);
 }
 
 async function sendEmail({
@@ -450,27 +438,29 @@ async function sendEmail({
   }
 
   try {
-    await sendThroughBrevoApi({
+    await sendThroughSendGridApi({
       contextLabel,
       payload: {
-        sender: getFromField(),
-        to: [{ email: recipient }],
+        personalizations: [{ to: [{ email: recipient }] }],
+        from: getFromField(),
         subject,
-        htmlContent: html,
-        textContent: text,
+        content: [
+          { type: 'text/plain', value: text },
+          { type: 'text/html', value: html },
+        ],
       },
     });
 
     logger.info(`Email sent (${consoleLabel}) to ${recipient}`);
-    return { delivered: true, mode: 'brevo-api' };
+    return { delivered: true, mode: 'sendgrid-api' };
   } catch (error) {
     const detail = String(error?.message || error);
     if (isConsoleFallbackEnabled()) {
-      fallbackLogger(`Brevo API failed (${detail})`);
+      fallbackLogger(`SendGrid API failed (${detail})`);
       return { delivered: false, mode: 'console-fallback' };
     }
 
-    throw new Error(`Brevo API ${contextLabel} failed: ${detail}`);
+    throw new Error(`SendGrid API ${contextLabel} failed: ${detail}`);
   }
 }
 
@@ -565,37 +555,37 @@ export function generateVerificationCode() {
 }
 
 export function logEmailProviderStatus() {
-  const api = getBrevoApiConfig();
+  const api = getSendGridApiConfig();
   const { email: fromEmail } = getConfiguredFromEmailCandidate();
 
   if (!api.apiKey) {
     if (isConsoleFallbackEnabled()) {
       logger.warn(
-        'Email provider in console fallback mode: Brevo API key is missing.',
+        'Email provider in console fallback mode: SendGrid API key is missing.',
       );
       return;
     }
 
-    logger.warn('Email provider not configured: BREVO_API_KEY is missing.');
+    logger.warn('Email provider not configured: SENDGRID_API_KEY is missing.');
     return;
   }
 
   if (!fromEmail) {
     logger.warn(
-      'Email provider not fully configured: BREVO_FROM_EMAIL is missing.',
+      'Email provider not fully configured: SENDGRID_FROM_EMAIL is missing.',
     );
     return;
   }
 
   if (!isLikelyEmail(fromEmail)) {
     logger.warn(
-      'Email provider misconfigured: BREVO_FROM_EMAIL format looks invalid.',
+      'Email provider misconfigured: SENDGRID_FROM_EMAIL format looks invalid.',
     );
     return;
   }
 
   logger.info(
-    `Email provider ready (Brevo API key=${getCredentialFingerprint(api.apiKey)}, endpoint=${api.emailApiUrl}, from=${fromEmail})`,
+    `Email provider ready (SendGrid API key=${getCredentialFingerprint(api.apiKey)}, endpoint=${api.apiUrl}, from=${fromEmail})`,
   );
 }
 

@@ -12,13 +12,9 @@ import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Spinner } from '@/components/ui/spinner';
 import { FileDetails } from '@/components/FileDetails';
-import {
-  File,
-  FolderClosed,
-  FolderOpen,
-  AlertCircle,
-  ArrowLeft,
-} from 'lucide-react';
+import { ProjectFileTree } from '@/components/ProjectFileTree';
+import { buildFileTree } from '@/lib/fileTree';
+import { File, AlertCircle, ArrowLeft } from 'lucide-react';
 import {
   buildProjectTabStateKey,
   usePersistentState,
@@ -56,18 +52,6 @@ export default function Files({ projectId, isPublic = false }) {
   const deferredData = useDeferredValue(data);
   const isPreparingData = !!data && deferredData !== data;
   const error = queryError?.message ? 'Failed to load project data.' : null;
-
-  // Update history when project changes
-  useEffect(() => {
-    setNavigationHistory([]);
-  }, [projectId]);
-
-  // Clear history when tab changes
-  useEffect(() => {
-    return () => {
-      setNavigationHistory([]);
-    };
-  }, []);
 
   // ---------------- DATA PREPROCESSING ----------------
   const processedFiles = useMemo(() => {
@@ -185,7 +169,7 @@ export default function Files({ projectId, isPublic = false }) {
                   No files in this project.
                 </div>
               ) : (
-                <FileTree
+                <ProjectFileTree
                   items={fileTree}
                   onSelect={handleSelectFile}
                   selectedPath={selectedFilePath}
@@ -234,138 +218,6 @@ export default function Files({ projectId, isPublic = false }) {
           </ScrollArea>
         </div>
       </div>
-    </div>
-  );
-}
-
-function buildFileTree(files) {
-  const root = [];
-  files.forEach((file) => {
-    const parts = file.path.split('/');
-    let currentLevel = root;
-    let currentPath = '';
-
-    parts.forEach((part, index) => {
-      currentPath = currentPath ? `${currentPath}/${part}` : part;
-      const isFile = index === parts.length - 1;
-
-      let existing = currentLevel.find((i) => i.name === part);
-
-      if (!existing) {
-        const newItem = {
-          name: part,
-          path: currentPath,
-          type: isFile ? 'file' : 'folder',
-          children: [],
-          fileData: isFile ? file : null,
-        };
-        currentLevel.push(newItem);
-        existing = newItem;
-      }
-
-      if (!isFile) {
-        currentLevel = existing.children;
-      }
-    });
-  });
-
-  const sortItems = (items) => {
-    items.sort((a, b) => {
-      if (a.type === b.type) return a.name.localeCompare(b.name);
-      return a.type === 'folder' ? -1 : 1;
-    });
-    items.forEach((i) => {
-      if (i.children.length > 0) sortItems(i.children);
-    });
-    return items;
-  };
-
-  return sortItems(root);
-}
-
-function FileTree({ items, onSelect, selectedPath, level = 0 }) {
-  return (
-    <div className="w-full">
-      {items.map((item) => (
-        <FileTreeItem
-          key={item.path}
-          item={item}
-          onSelect={onSelect}
-          selectedPath={selectedPath}
-          level={level}
-        />
-      ))}
-    </div>
-  );
-}
-
-function FileTreeItem({ item, onSelect, selectedPath, level }) {
-  const [isOpen, setIsOpen] = useState(false);
-  const isSelected = selectedPath === item.path;
-
-  useEffect(() => {
-    if (
-      item.type === 'folder' &&
-      selectedPath &&
-      selectedPath.startsWith(`${item.path}/`)
-    ) {
-      setIsOpen(true);
-    }
-  }, [item.path, item.type, selectedPath]);
-
-  const handleClick = (e) => {
-    e.stopPropagation();
-    if (item.type === 'folder') {
-      setIsOpen(!isOpen);
-    } else {
-      onSelect(item.fileData);
-    }
-  };
-
-  return (
-    <div className="max-w-full overflow-hidden">
-      <div
-        className={`flex my-px cursor-pointer select-none items-center gap-1.5 overflow-hidden rounded py-1 font-mono text-sm ${
-          isSelected
-            ? 'bg-secondary text-foreground'
-            : 'hover:bg-secondary text-foreground'
-        }`}
-        style={{
-          paddingLeft: `${level * 18 + 10}px`,
-          paddingRight: '8px',
-          width: '100%',
-          boxSizing: 'border-box',
-        }}
-        onClick={handleClick}
-      >
-        <span className="shrink-0 text-muted-foreground">
-          {item.type === 'folder' ? (
-            isOpen ? (
-              <FolderOpen className="h-4 w-4" />
-            ) : (
-              <FolderClosed className="h-4 w-4" />
-            )
-          ) : (
-            <File className="h-4 w-4" />
-          )}
-        </span>
-        <span className="min-w-0 mt-0.5 flex-1 truncate">{item.name}</span>
-      </div>
-
-      {item.type === 'folder' && isOpen && (
-        <div className="relative">
-          <span
-            className="absolute top-0 bottom-0 w-[1.5px] bg-secondary"
-            style={{ left: `${level * 18 + 16}px` }}
-          />
-          <FileTree
-            items={item.children}
-            onSelect={onSelect}
-            selectedPath={selectedPath}
-            level={level + 1}
-          />
-        </div>
-      )}
     </div>
   );
 }

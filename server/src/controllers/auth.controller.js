@@ -14,7 +14,7 @@ function normalizeEmail(email) {
 }
 
 function getEmailDeliveryErrorMessage() {
-  return 'Unable to send OTP email right now. Please verify BREVO_API_KEY, BREVO_FROM_EMAIL, and sender identity in Brevo.';
+  return 'Unable to send OTP email right now. Please verify SENDGRID_API_KEY, SENDGRID_FROM_EMAIL, and the verified single sender in SendGrid.';
 }
 
 /**
@@ -383,11 +383,10 @@ export async function forgotPassword(req, res) {
       '+resetPasswordCode +resetPasswordCodeExpires',
     );
 
-    // Always return success for unknown emails to avoid account enumeration.
     if (!user) {
-      return res.status(200).json({
-        message:
-          'If this email is registered, a password reset code has been sent.',
+      return res.status(404).json({
+        error:
+          'No account found with this email address. Check the email or register first.',
       });
     }
 
@@ -417,8 +416,7 @@ export async function forgotPassword(req, res) {
     }
 
     return res.status(200).json({
-      message:
-        'If this email is registered, a password reset code has been sent.',
+      message: 'Password reset code sent to your email. Check your inbox (and spam).',
     });
   } catch (err) {
     logger.error('Forgot password error', err.message);

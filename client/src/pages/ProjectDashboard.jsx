@@ -10,9 +10,11 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { projectAPI } from '../services/api';
 import Header from '@/components/Header';
-import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs';
+import {
+  ProjectLoadingState,
+  ProjectTabs,
+} from '@/components/ProjectDashboardChrome';
 import { Spinner } from '@/components/ui/spinner';
-import { RefreshCw } from 'lucide-react';
 
 const loadOverviewPage = () => import('./Overview');
 const loadFilesPage = () => import('./Files');
@@ -99,72 +101,22 @@ function ProjectDashboard() {
   // Loading state
   if (isStatusLoading || !projectStatus) {
     return (
-      <div className="h-screen flex flex-col">
-        <Header projectName={projectName} />
-        <div className="flex-1 flex items-center justify-center">
-          <div className="flex flex-col items-center gap-4">
-            <Spinner className="h-8 w-8 text-primary" />
-            <p className="text-muted-foreground">Loading project...</p>
-          </div>
-        </div>
-      </div>
+      <ProjectLoadingState
+        projectName={projectName}
+        message="Loading project..."
+      />
     );
   }
 
   return (
     <div className="h-screen flex flex-col">
       <Header projectName={projectName} />
-      <div className="border-b px-4 flex gap-6">
-        {/* tabs */}
-        <Tabs
-          value={activeTab}
-          onValueChange={handleTabChange}
-          className="w-full"
-        >
-          <TabsList variant="line" className="justify-start *:cursor-pointer">
-            <TabsTrigger
-              value="overview"
-              onMouseEnter={() => preloadTabChunk('overview')}
-              onFocus={() => preloadTabChunk('overview')}
-            >
-              Overview
-            </TabsTrigger>
-            <TabsTrigger
-              value="insights"
-              onMouseEnter={() => preloadTabChunk('insights')}
-              onFocus={() => preloadTabChunk('insights')}
-            >
-              Insights
-            </TabsTrigger>
-            <TabsTrigger
-              value="files"
-              onMouseEnter={() => preloadTabChunk('files')}
-              onFocus={() => preloadTabChunk('files')}
-            >
-              Files
-            </TabsTrigger>
-            <TabsTrigger
-              value="source"
-              onMouseEnter={() => preloadTabChunk('source')}
-              onFocus={() => preloadTabChunk('source')}
-            >
-              Source
-            </TabsTrigger>
-            <TabsTrigger
-              value="ask"
-              onMouseEnter={() => preloadTabChunk('ask')}
-              onFocus={() => preloadTabChunk('ask')}
-            >
-              Ask
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
-        {isSwitchingTab && (
-          <div className="flex items-center text-muted-foreground pr-2">
-            <RefreshCw className="h-4 w-4 animate-spin" />
-          </div>
-        )}
-      </div>
+      <ProjectTabs
+        activeTab={activeTab}
+        onTabChange={handleTabChange}
+        onPreloadTab={preloadTabChunk}
+        isSwitchingTab={isSwitchingTab}
+      />
 
       {/* Sub Pages */}
       <div className="flex-1 overflow-hidden min-h-0">
@@ -177,11 +129,26 @@ function ProjectDashboard() {
         >
           <Routes>
             <Route path="/" element={<Navigate to="overview" replace />} />
-            <Route path="overview" element={<Overview projectId={id} />} />
-            <Route path="insights" element={<Insights projectId={id} />} />
-            <Route path="files" element={<Files projectId={id} />} />
-            <Route path="source" element={<Source projectId={id} />} />
-            <Route path="ask" element={<Ask projectId={id} />} />
+            <Route
+              path="overview"
+              element={<Overview key={`${id}:overview`} projectId={id} />}
+            />
+            <Route
+              path="insights"
+              element={<Insights key={`${id}:insights`} projectId={id} />}
+            />
+            <Route
+              path="files"
+              element={<Files key={`${id}:files`} projectId={id} />}
+            />
+            <Route
+              path="source"
+              element={<Source key={`${id}:source`} projectId={id} />}
+            />
+            <Route
+              path="ask"
+              element={<Ask key={`${id}:ask`} projectId={id} />}
+            />
           </Routes>
         </Suspense>
       </div>

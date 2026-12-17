@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useDeferredValue, useRef } from 'react';
+import { useEffect, useMemo, useDeferredValue, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { projectAPI } from '../services/api';
 import { Badge } from '@/components/ui/badge';
@@ -7,6 +7,10 @@ import { Spinner } from '@/components/ui/spinner';
 import { FileDetails } from '@/components/FileDetails';
 import { SectionHeader } from '@/components/SectionHeader';
 import { TintedBadge } from '@/components/TintedBadge';
+import {
+  FeatureSidebarItem,
+  SidebarRow,
+} from '@/components/ProjectSidebar';
 import {
   buildProjectTabStateKey,
   usePersistentState,
@@ -18,12 +22,164 @@ import {
   Layers,
   FileCode,
   BookOpen,
-  ChevronRight,
-  ChevronDown,
   GitGraph,
   Files,
   AlertCircle,
 } from 'lucide-react';
+
+const DEFAULT_INSIGHTS_SELECTION = { type: 'overview' };
+
+function prepareInsightsData(data) {
+  if (!data) {
+    return { processedFiles: [], frameworksList: [], featuresList: [] };
+  }
+
+  const frameworks = [];
+  if (data.frameworks) {
+    Object.values(data.frameworks).forEach((list) => {
+      if (Array.isArray(list)) frameworks.push(...list);
+    });
+  }
+
+  const rawFiles = data.files ?? data.data?.files;
+  const processedFiles =
+    rawFiles?.map((file) => ({
+      ...file,
+      path: file.path.replace(/\\/g, '/'),
+    })) || [];
+
+  const rawFeatures = data.features ?? data.data?.features;
+  const featuresList = rawFeatures
+    ? Object.entries(rawFeatures)
+        .map(([keyword, feature]) => ({ keyword, ...feature }))
+        .sort((a, b) => a.name.localeCompare(b.name))
+    : [];
+
+  return {
+    processedFiles,
+    frameworksList: [...new Set(frameworks)],
+    featuresList,
+  };
+}
+
+function InsightsLoading({ isPreparingData }) {
+  return (
+    <div className="flex h-full w-full items-center justify-center">
+      <div className="flex flex-col items-center gap-4 text-muted-foreground">
+        <Spinner className="h-8 w-8" />
+        <p className="text-sm font-medium">
+          {isPreparingData
+            ? 'Preparing insights view…'
+            : 'Loading analysis data…'}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function InsightsError({ message }) {
+  return (
+    <div className="flex h-full w-full items-center justify-center">
+      <div className="flex flex-col items-center gap-3 text-destructive">
+        <AlertCircle className="h-8 w-8" />
+        <p className="text-sm font-medium">{message}</p>
+      </div>
+    </div>
+  );
+}
+
+function InsightsSidebar({
+  featuresList,
+  activeSelection,
+  onSelectOverview,
+  onSelectFeature,
+  onSelectFile,
+}) {
+  return (
+    <div className="flex h-full min-h-0 w-80 flex-col overflow-hidden border-r bg-muted/5">
+      <ScrollArea className="h-full flex-1">
+        <div className="h-full w-full max-w-[320px] overflow-hidden p-2 pb-20 space-y-0.5">
+          <SidebarRow
+            label="Project Overview"
+            isSelected={activeSelection.type === 'overview'}
+            onClick={onSelectOverview}
+          />
+
+          {featuresList.length > 0 && (
+            <div className="pt-1 flex flex-col gap-0.5">
+              <p className="px-2 pb-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+                Features ({featuresList.length})
+              </p>
+              {featuresList.map((feature) => (
+                <FeatureSidebarItem
+                  key={feature.keyword}
+                  feature={feature}
+                  selected={activeSelection}
+                  onSelect={() => onSelectFeature(feature.keyword)}
+                  onSelectFile={(path) =>
+                    onSelectFile(path, feature.keyword)
+                  }
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      </ScrollArea>
+    </div>
+  );
+}
+
+function InsightsContent({
+  resolvedData,
+  activeSelection,
+  processedFiles,
+  frameworksList,
+  featuresList,
+  selectedFile,
+  selectedFeature,
+  viewportRef,
+}) {
+  let content = (
+    <div className="grid flex-1 w-full place-items-center px-4 text-muted-foreground">
+      <p>Select an item from the sidebar</p>
+    </div>
+  );
+
+  if (activeSelection.type === 'overview') {
+    content = (
+      <div className="w-full">
+        <ProjectMetadataPane
+          data={resolvedData}
+          processedFiles={processedFiles}
+          frameworksList={frameworksList}
+          featuresList={featuresList}
+        />
+      </div>
+    );
+  } else if (selectedFile) {
+    content = (
+      <div className="w-full">
+        <FileDetails file={selectedFile} />
+      </div>
+    );
+  } else if (selectedFeature) {
+    content = (
+      <div className="w-full">
+        <FeatureDetails feature={selectedFeature} />
+      </div>
+    );
+  }
+
+  return (
+    <ScrollArea
+      className="flex-1 h-full"
+      showHorizontalScrollbar
+      viewportRef={viewportRef}
+    >
+      <div className="flex flex-1 w-full flex-col">{content}</div>
+    </ScrollArea>
+  );
+}
 
 export default function Insights({ projectId, isPublic = false }) {
   const selectionStorageKey = buildProjectTabStateKey(
@@ -35,7 +191,9 @@ export default function Insights({ projectId, isPublic = false }) {
     type: 'overview',
   });
   const activeSelection =
-    selected && typeof selected === 'object' ? selected : { type: 'overview' };
+    selected && typeof selected === 'object'
+      ? selected
+      : DEFAULT_INSIGHTS_SELECTION;
 
   const {
     data: resData,
@@ -58,37 +216,10 @@ export default function Insights({ projectId, isPublic = false }) {
   const isPreparingData = !!data && deferredData !== data;
   const error = queryError?.message ? 'Failed to load project data.' : null;
 
-  const { processedFiles, frameworksList, featuresList } = useMemo(() => {
-    if (!deferredData)
-      return { processedFiles: [], frameworksList: [], featuresList: [] };
-
-    const fwList = [];
-    if (deferredData.frameworks) {
-      Object.values(deferredData.frameworks).forEach((list) => {
-        if (Array.isArray(list)) fwList.push(...list);
-      });
-    }
-
-    const rawFiles = deferredData.files ?? deferredData.data?.files;
-    const processed =
-      rawFiles?.map((f) => ({
-        ...f,
-        path: f.path.replace(/\\/g, '/'),
-      })) || [];
-
-    const rawFeatures = deferredData.features ?? deferredData.data?.features;
-    const features = rawFeatures
-      ? Object.entries(rawFeatures)
-          .map(([keyword, feat]) => ({ keyword, ...feat }))
-          .sort((a, b) => a.name.localeCompare(b.name))
-      : [];
-
-    return {
-      processedFiles: processed,
-      frameworksList: [...new Set(fwList)],
-      featuresList: features,
-    };
-  }, [deferredData]);
+  const { processedFiles, frameworksList, featuresList } = useMemo(
+    () => prepareInsightsData(deferredData),
+    [deferredData],
+  );
 
   const selectedFeature = useMemo(() => {
     if (activeSelection.type !== 'feature') return null;
@@ -107,208 +238,37 @@ export default function Insights({ projectId, isPublic = false }) {
   }, [activeSelection]);
 
   if (loading || isPreparingData) {
-    return (
-      <div className="flex h-full w-full items-center justify-center">
-        <div className="flex flex-col items-center gap-4 text-muted-foreground">
-          <Spinner className="h-8 w-8" />
-          <p className="text-sm font-medium">
-            {isPreparingData
-              ? 'Preparing insights view…'
-              : 'Loading analysis data…'}
-          </p>
-        </div>
-      </div>
-    );
+    return <InsightsLoading isPreparingData={isPreparingData} />;
   }
 
-  if (error) {
-    return (
-      <div className="flex h-full w-full items-center justify-center">
-        <div className="flex flex-col items-center gap-3 text-destructive">
-          <AlertCircle className="h-8 w-8" />
-          <p className="text-sm font-medium">{error}</p>
-        </div>
-      </div>
-    );
-  }
-
+  if (error) return <InsightsError message={error} />;
   if (!data) return null;
 
   const resolvedData = data.data ?? data;
 
   return (
     <div className="h-full flex overflow-hidden bg-background">
-      {/* LEFT SIDEBAR */}
-      <div className="flex h-full min-h-0 w-80 flex-col overflow-hidden border-r bg-muted/5">
-        <ScrollArea className="h-full flex-1">
-          <div className="h-full w-full max-w-[320px] overflow-hidden p-2 pb-20 space-y-0.5">
-            {/* Project Overview */}
-            <div
-              className={`flex cursor-pointer select-none items-center gap-1.5 overflow-hidden rounded px-2 py-1.5 font-mono text-sm transition-colors ${
-                activeSelection.type === 'overview'
-                  ? 'bg-secondary text-foreground'
-                  : 'hover:bg-secondary text-foreground'
-              }`}
-              onClick={() => setSelected({ type: 'overview' })}
-            >
-              <span className="shrink-0 text-muted-foreground">
-                <BookOpen className="h-4 w-4" />
-              </span>
-              <span className="min-w-0 flex-1 truncate">Project Overview</span>
-            </div>
-
-            {/* Features */}
-            {featuresList.length > 0 && (
-              <div className="pt-1 flex flex-col gap-0.5">
-                <p className="px-2 pb-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-                  Features ({featuresList.length})
-                </p>
-                {featuresList.map((feat) => (
-                  <FeatureSidebarItem
-                    key={feat.keyword}
-                    feature={feat}
-                    selected={activeSelection}
-                    isSelected={
-                      activeSelection.type === 'feature' &&
-                      activeSelection.key === feat.keyword
-                    }
-                    onSelect={() =>
-                      setSelected({ type: 'feature', key: feat.keyword })
-                    }
-                    onSelectFile={(path) =>
-                      setSelected({
-                        type: 'file',
-                        key: path,
-                        featureKeyword: feat.keyword,
-                      })
-                    }
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-        </ScrollArea>
-      </div>
-
-      {/* RIGHT CONTENT PANE */}
-      <ScrollArea className="flex-1 h-full" showHorizontalScrollbar viewportRef={rightPanelViewportRef}>
-        <div className="flex flex-1 w-full flex-col">
-          {activeSelection.type === 'overview' ? (
-            <div className="w-full">
-              <ProjectMetadataPane
-                data={resolvedData}
-                processedFiles={processedFiles}
-                frameworksList={frameworksList}
-                featuresList={featuresList}
-              />
-            </div>
-          ) : selectedFile ? (
-            <div className="w-full">
-              <FileDetails file={selectedFile} />
-            </div>
-          ) : selectedFeature ? (
-            <div className="w-full">
-              <FeatureDetails feature={selectedFeature} />
-            </div>
-          ) : (
-            <div className="grid flex-1 w-full place-items-center px-4 text-muted-foreground">
-              <p>Select an item from the sidebar</p>
-            </div>
-          )}
-        </div>
-      </ScrollArea>
-    </div>
-  );
-}
-
-/* ── Feature Sidebar Item ── */
-function FeatureSidebarItem({
-  feature,
-  selected,
-  isSelected,
-  onSelect,
-  onSelectFile,
-}) {
-  const [isOpen, setIsOpen] = useState(false);
-  const allFiles = feature.allFiles || [];
-  const hasSelectedFile =
-    selected.type === 'file' &&
-    selected.featureKeyword === feature.keyword &&
-    allFiles.includes(selected.key);
-
-  useEffect(() => {
-    if (hasSelectedFile) setIsOpen(true);
-  }, [hasSelectedFile]);
-
-  return (
-    <div className="max-w-full overflow-hidden">
-      {/* Feature row */}
-      <div
-        className={`flex cursor-pointer select-none items-center gap-1.5 overflow-hidden rounded py-1.5 font-mono text-sm transition-colors ${
-          isSelected
-            ? 'bg-secondary text-foreground'
-            : 'hover:bg-secondary text-foreground'
-        }`}
-        style={{ paddingLeft: '8px', paddingRight: '8px' }}
-        onClick={onSelect}
-      >
-        {/* Chevron toggle */}
-        <span
-          className="shrink-0 text-muted-foreground hover:text-foreground transition-colors"
-          onClick={(e) => {
-            e.stopPropagation();
-            setIsOpen((prev) => !prev);
-          }}
-        >
-          {isOpen ? (
-            <ChevronDown className="h-4 w-4" />
-          ) : (
-            <ChevronRight className="h-4 w-4" />
-          )}
-        </span>
-        <span className="min-w-0 flex-1 truncate flex gap-0.5 items-center capitalize">
-          <Layers className="h-4 w-4 text-muted-foreground mr-1" />
-          {feature.name}
-        </span>
-        <span className="shrink-0 text-xs text-muted-foreground">
-          {feature.fileCount}
-        </span>
-      </div>
-
-      {/* Files list */}
-      {isOpen && allFiles.length > 0 && (
-        <div className="relative mt-0.5">
-          <span
-            className="absolute top-0 bottom-0 w-[1.5px] bg-secondary"
-            style={{ left: '15px' }}
-          />
-          <div className="space-y-0.5">
-            {allFiles.map((filePath, i) => (
-              <div
-                key={i}
-                className={`flex cursor-pointer select-none items-center gap-1.5 overflow-hidden rounded py-1.5 font-mono text-sm transition-colors ${
-                  selected.type === 'file' &&
-                  selected.key === filePath &&
-                  selected.featureKeyword === feature.keyword
-                    ? 'bg-secondary text-foreground'
-                    : 'hover:bg-secondary text-foreground'
-                }`}
-                style={{ paddingLeft: '30px', paddingRight: '8px' }}
-                onClick={() => onSelectFile(filePath)}
-              >
-                <span className="shrink-0 text-muted-foreground">
-                  <File className="h-4 w-4" />
-                </span>
-                <span className="min-w-0 flex-1 truncate">
-                  {typeof filePath === 'string'
-                    ? filePath.split('/').pop()
-                    : filePath}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      <InsightsSidebar
+        featuresList={featuresList}
+        activeSelection={activeSelection}
+        onSelectOverview={() => setSelected({ type: 'overview' })}
+        onSelectFeature={(keyword) =>
+          setSelected({ type: 'feature', key: keyword })
+        }
+        onSelectFile={(path, featureKeyword) =>
+          setSelected({ type: 'file', key: path, featureKeyword })
+        }
+      />
+      <InsightsContent
+        resolvedData={resolvedData}
+        activeSelection={activeSelection}
+        processedFiles={processedFiles}
+        frameworksList={frameworksList}
+        featuresList={featuresList}
+        selectedFile={selectedFile}
+        selectedFeature={selectedFeature}
+        viewportRef={rightPanelViewportRef}
+      />
     </div>
   );
 }
@@ -499,9 +459,9 @@ function FeatureDetails({ feature }) {
         <section className="space-y-4">
           <SectionHeader title="API Routes" />
           <div className="space-y-2">
-            {feature.apiRoutes.map((r, i) => (
+            {feature.apiRoutes.map((r) => (
               <div
-                key={i}
+                key={`${r.method}:${r.path}`}
                 className="flex items-center gap-4 py-1 border-border/40 last:border-0"
               >
                 <TintedBadge label={r.method} type="method" />
@@ -521,9 +481,9 @@ function FeatureDetails({ feature }) {
           <section key={section.key} className="space-y-3">
             <SectionHeader title={`${section.label} (${files.length})`} />
             <div className="space-y-1.5">
-              {files.map((filePath, i) => (
+              {files.map((filePath) => (
                 <div
-                  key={i}
+                  key={filePath}
                   className="flex items-center gap-2 text-foreground"
                 >
                   <span className="font-mono truncate">{filePath}</span>
@@ -543,9 +503,9 @@ function FeatureDetails({ feature }) {
             across the entire codebase.
           </p>
           <div className="space-y-1.5">
-            {sharedDeps.map((dep, i) => (
+            {sharedDeps.map((dep) => (
               <div
-                key={i}
+                key={dep}
                 className="flex items-center gap-2 text-muted-foreground"
               >
                 <span className="font-mono truncate">{dep}</span>

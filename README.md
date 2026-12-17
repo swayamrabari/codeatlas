@@ -105,7 +105,7 @@ A **Public Explorer** mode provides a read-only demo of any project without requ
 ### Authentication and Admin Controls
 
 - JWT auth with HttpOnly cookies (primary), Bearer header (secondary), query param (SSE fallback).
-- Email verification with 6-digit OTP (via Brevo transactional email).
+- Email verification with 6-digit OTP (via SendGrid transactional email).
 - Forgot-password flow with OTP verification.
 - **Account blocking** — admin can block/unblock users; blocked accounts receive a dedicated wall on login and 403 on all protected APIs.
 - Admin dashboard with global stats, user management, notifications, and account deletion (cascading removes all user data).
@@ -149,7 +149,7 @@ A **Public Explorer** mode provides a read-only demo of any project without requ
 - **adm-zip** — ZIP extraction
 - **simple-git** — Git repository cloning (shallow, depth 1)
 - **jsonwebtoken + bcrypt** — authentication (JWT in HttpOnly cookies, 7d expiry)
-- **Brevo REST Email API** — transactional emails (verification, password reset, admin notices)
+- **SendGrid REST Email API** — transactional emails (verification, password reset, admin notices)
 - **helmet + cors + express-rate-limit** — security hardening
 
 ### AI Layer
@@ -168,7 +168,7 @@ A **Public Explorer** mode provides a read-only demo of any project without requ
 - npm
 - MongoDB instance (local or Atlas)
 - OpenAI API key (required for AI docs/chat)
-- Brevo API key, sender email, and sender name configured in server env
+- SendGrid API key, verified single-sender email, and sender name configured in server env
 
 ### Installation
 
@@ -212,19 +212,17 @@ A **Public Explorer** mode provides a read-only demo of any project without requ
    SELF_PING_URL=https://your-backend-domain/health
    SELF_PING_INTERVAL_MS=600000
 
-   # Email (Brevo REST API)
-   BREVO_API_KEY=your-brevo-api-key
-   BREVO_FROM_EMAIL=no-reply@your-verified-domain.com
-   BREVO_FROM_NAME=CodeAtlas
+   # Email (SendGrid REST API — no domain needed; verify a Single Sender in SendGrid)
+   SENDGRID_API_KEY=your-sendgrid-api-key
+   SENDGRID_FROM_EMAIL=you@gmail.com
+   SENDGRID_FROM_NAME=CodeAtlas
 
-   # Optional Brevo API tuning:
-   # BREVO_API_BASE_URL=https://api.brevo.com
-   # BREVO_EMAIL_API_URL=https://api.brevo.com/v3/smtp/email
-   # BREVO_RETRY_ATTEMPTS=2
-   # BREVO_RETRY_BACKOFF_MS=350
-   # BREVO_REQUEST_TIMEOUT_MS=10000
+   # Optional SendGrid API tuning:
+   # SENDGRID_RETRY_ATTEMPTS=2
+   # SENDGRID_RETRY_BACKOFF_MS=350
+   # SENDGRID_REQUEST_TIMEOUT_MS=10000
 
-   # Dev-only fallback to console logs when Brevo API delivery is unavailable
+   # Dev-only fallback to console logs when SendGrid delivery is unavailable
    ALLOW_EMAIL_CONSOLE_FALLBACK=false
    ```
 
@@ -538,7 +536,7 @@ CodeAtlas/
 │   │   │   └── seed-admin.js  # Admin user seeder
 │   │   ├── services/
 │   │   │   ├── chat.service.js       # RAG retrieval + context
-│   │   │   ├── email.service.js      # Brevo transactional email
+│   │   │   ├── email.service.js      # SendGrid transactional email
 │   │   │   ├── git.service.js        # Git clone
 │   │   │   ├── mernValidator.service.js # MERN stack validation
 │   │   │   ├── scan.service.js       # Static code scanner (2544 lines)
@@ -586,7 +584,7 @@ Hub-based algorithm: identifies entry-point files (controllers, pages, routes) a
 Intent classification → query expansion → parallel retrieval (direct + feature + vector) → two-pass Atlas search → scoring with tier boost + relevance penalty + gap detection → diversity reranking → context building → LLM answer.
 
 ### Email Service (email.service.js, 703 lines)
-Migrated from SendGrid to Brevo REST API. Features dark-themed HTML templates, retry with exponential backoff (up to 4 attempts), console fallback for development, and credential fingerprinting for safe logging.
+Uses the SendGrid REST API (`v3/mail/send`). Features dark-themed HTML templates, retry with exponential backoff (up to 4 attempts), console fallback for development, and credential fingerprinting for safe logging.
 
 ### State Management
 No global state manager. Uses React Query for all server state, AuthContext for session, `usePersistentState` (localStorage-backed) for per-project/per-tab UI state, and local `useState` for transient UI.
@@ -610,9 +608,9 @@ No global state manager. Uses React Query for all server state, AuthContext for 
 | `PUBLIC_PROJECT_ID` | (none) | Public explorer project ID |
 | `SELF_PING_URL` | Render deployment URL | Uptime ping target |
 | `SELF_PING_INTERVAL_MS` | `600000` | Self-ping interval (10 min) |
-| `BREVO_API_KEY` | (required for email) | Brevo REST API key |
-| `BREVO_FROM_EMAIL` | (required) | Verified sender email |
-| `BREVO_FROM_NAME` | `CodeAtlas` | Sender display name |
+| `SENDGRID_API_KEY` | (required for email) | SendGrid API key with Mail Send permission |
+| `SENDGRID_FROM_EMAIL` | (required) | SendGrid-verified Single Sender email |
+| `SENDGRID_FROM_NAME` | `CodeAtlas` | Sender display name |
 | `ALLOW_EMAIL_CONSOLE_FALLBACK` | `false` | Log emails to console instead of sending |
 
 ### Client
